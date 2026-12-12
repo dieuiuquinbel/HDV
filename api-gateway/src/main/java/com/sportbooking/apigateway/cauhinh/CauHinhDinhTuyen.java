@@ -119,9 +119,9 @@ public class CauHinhDinhTuyen {
             "http://127.0.0.1:[*]",
             frontendUrl
         ));
-        config.setAllowedHeaders(Arrays.asList("Origin", "Content-Type", "Accept", "X-CSRF-Token", "Idempotency-Key", "Cookie"));
+        config.setAllowedHeaders(Arrays.asList("Origin", "Content-Type", "Accept", "X-CSRF-Token", "Idempotency-Key", "Cookie", "X-Correlation-Id"));
         config.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"));
-        config.setExposedHeaders(Arrays.asList("Set-Cookie", "X-CSRF-Token"));
+        config.setExposedHeaders(Arrays.asList("Set-Cookie", "X-CSRF-Token", "Content-Disposition", "X-Correlation-Id"));
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);

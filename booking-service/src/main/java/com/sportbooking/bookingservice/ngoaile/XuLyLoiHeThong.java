@@ -7,6 +7,7 @@ package com.sportbooking.bookingservice.ngoaile;
 
 import com.sportbooking.bookingservice.dulieu.TraVeLoiChuan;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +20,7 @@ import java.time.Instant;
 import java.util.stream.Collectors;
 
 @RestControllerAdvice
+@Slf4j
 public class XuLyLoiHeThong {
 
     @ExceptionHandler(LoiNghiepVu.class)
@@ -64,11 +66,12 @@ public class XuLyLoiHeThong {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<TraVeLoiChuan> xuLyLoiChung(Exception ex, HttpServletRequest request) {
+        log.error("Loi he thong khong mong doi tai {}: {}", request.getRequestURI(), ex.getMessage(), ex);
         TraVeLoiChuan loi = TraVeLoiChuan.builder()
                 .timestamp(Instant.now())
                 .status(HttpStatus.INTERNAL_SERVER_ERROR.value())
                 .code("INTERNAL_SERVER_ERROR")
-                .message(ex.getMessage())
+                .message("Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau.")
                 .path(request.getRequestURI())
                 .build();
         return new ResponseEntity<>(loi, HttpStatus.INTERNAL_SERVER_ERROR);

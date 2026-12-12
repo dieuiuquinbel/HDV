@@ -35,11 +35,11 @@
   {
     "key": "staff3",
     "label": "🏢 Staff CS3",
-    "subLabel": "Long Biên",
+    "subLabel": "Hà Đông",
     "email": "staff3",
     "legacyEmail": "staff_cs3@esportking.vn",
     "password": "staff123",
-    "fullName": "Nhân Viên Quầy CS3 - Long Biên",
+    "fullName": "Nhân Viên Quầy CS3 - Hà Đông",
     "phone": "0900000013",
     "role": "STAFF"
   },

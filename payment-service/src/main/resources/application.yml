@@ -38,13 +38,23 @@ notification-service:
 internal:
   api-key: ${INTERNAL_API_KEY:sport-internal-secret-key-2026-very-secure}
 
+gateway:
+  token: ${GATEWAY_TOKEN:sport-gateway-verified-token-2026}
+
+app:
+  payment:
+    demo-mode: ${PAYMENT_DEMO_MODE:false}
+    max-demo-topup: ${PAYMENT_MAX_DEMO_TOPUP:5000000}
+  invoice:
+    storage-dir: ${INVOICE_STORAGE_DIR:./invoices}
+
 payment:
   vietqr:
-    bank-bin: "970407"
-    bank-code: "TCB"
-    bank-name: "Techcombank"
-    account-number: "72271020058888"
-    account-name: "Nguyen Xuan Dieu"
+    bank-bin: "${VIETQR_BANK_BIN:970407}"
+    bank-code: "${VIETQR_BANK_CODE:TCB}"
+    bank-name: "${VIETQR_BANK_NAME:Techcombank}"
+    account-number: "${VIETQR_ACCOUNT_NUMBER:72271020058888}"
+    account-name: "${VIETQR_ACCOUNT_NAME:ESPORTKING DEMO}"
 
 springdoc:
   api-docs:

@@ -9,8 +9,6 @@ import { motion as Motion } from 'framer-motion';
 import { 
   Eye, 
   EyeOff, 
-  User, 
-  Phone, 
   ShieldCheck, 
   CheckCircle2, 
   AlertCircle,
@@ -20,14 +18,28 @@ import {
   Mail
 } from 'lucide-react';
 import { apiDichVu } from '../dichvu/api';
-import TAI_KHOAN_MAC_DINH from '../../../tai-khoan-mac-dinh.json';
 import { hienToast } from '../tienich/thongBao';
+
+const IS_DEV_MODE = Boolean(import.meta.env.DEV);
 
 export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [mode, setMode] = useState(searchParams.get('mode') === 'register' ? 'register' : 'login');
-  const redirectTarget = searchParams.get('redirect');
+  const [taiKhoanDemo, setTaiKhoanDemo] = useState([]);
+  const rawRedirect = searchParams.get('redirect');
+  const redirectTarget = rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : null;
+
+  useEffect(() => {
+    if (import.meta.env.DEV) {
+      const demoFile = '../../../tai-khoan-mac-dinh.json';
+      import(/* @vite-ignore */ demoFile)
+        .then((mod) => {
+          if (Array.isArray(mod?.default)) setTaiKhoanDemo(mod.default);
+        })
+        .catch(() => {});
+    }
+  }, []);
 
   const dieuHuongSauDangNhap = (user) => {
     if (redirectTarget) {
@@ -52,10 +64,11 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  // State OTP Modal (6 o so, cooldown 10s, gioi han 3 lan xu ly tai backend)
+  // State OTP Modal (6 o so doc lap, cooldown 10s, gioi han 3 lan xu ly tai backend)
   const RESEND_COOLDOWN_SECONDS = 10;
   const [hienModalOtp, setHienModalOtp] = useState(false);
-  const [otpCode, setOtpCode] = useState('');
+  const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
+  const otpCode = otpDigits.join('');
   const [emailOtp, setEmailOtp] = useState('');
   const [devOtpHint, setDevOtpHint] = useState('');
   const [demNguocGuiLai, setDemNguocGuiLai] = useState(0);
@@ -63,6 +76,15 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
   const [loiOtp, setLoiOtp] = useState('');
   const [thongBaoOtp, setThongBaoOtp] = useState('');
   const otpInputRefs = useRef([]);
+
+  useEffect(() => {
+    if (!hienModalOtp) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setHienModalOtp(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hienModalOtp]);
 
   // Status & Errors
   const [dangXuLy, setDangXuLy] = useState(false);
@@ -100,9 +122,6 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
     try {
       const res = await apiDichVu.dangNhap({ email, password });
       const user = res.data;
-      try {
-        localStorage.setItem('esportking_user', JSON.stringify(user));
-      } catch {}
       if (onDangNhapThanhCong) onDangNhapThanhCong(user);
       dieuHuongSauDangNhap(user);
     } catch (err) {
@@ -124,13 +143,13 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
     try {
       const res = await apiDichVu.dangKy({ email, password, fullName, phone });
       setEmailOtp(email);
-      setOtpCode('');
+      setOtpDigits(['', '', '', '', '', '']);
       setLoiOtp('');
       setThongBaoOtp('');
       setDemNguocGuiLai(RESEND_COOLDOWN_SECONDS);
-      if (res.data?.otpCode) {
+      if (IS_DEV_MODE && res.data?.otpCode) {
         setDevOtpHint(res.data.otpCode);
-        setOtpCode(res.data.otpCode); // Tu dong dien giup demo de dang
+        setOtpDigits(res.data.otpCode.slice(0, 6).padEnd(6, '').split('').slice(0, 6));
       } else {
         setDevOtpHint('');
       }
@@ -147,13 +166,14 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
     }
   };
 
-  // Xu ly nhap 6 o OTP rieng biet
+  // Xu ly nhap 6 o OTP rieng biet (xoa o giua khong bi don chu)
   const handleOtpDigitChange = (index, value) => {
     const digit = value.replace(/\D/g, '').slice(-1);
-    const digits = otpCode.padEnd(6, ' ').split('').slice(0, 6);
-    digits[index] = digit || ' ';
-    const nextCode = digits.join('').replace(/\s+$/, '');
-    setOtpCode(nextCode.replace(/\s/g, ''));
+    setOtpDigits((prev) => {
+      const next = [...prev];
+      next[index] = digit;
+      return next;
+    });
     setLoiOtp('');
     if (digit && index < 5) {
       otpInputRefs.current[index + 1]?.focus();
@@ -162,7 +182,7 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
 
   const handleOtpKeyDown = (index, e) => {
     if (e.key === 'Backspace') {
-      if (!otpCode[index] && index > 0) {
+      if (!otpDigits[index] && index > 0) {
         otpInputRefs.current[index - 1]?.focus();
       }
     } else if (e.key === 'ArrowLeft' && index > 0) {
@@ -176,7 +196,9 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
     e.preventDefault();
     const pasted = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 6);
     if (!pasted) return;
-    setOtpCode(pasted);
+    const next = ['', '', '', '', '', ''];
+    for (let i = 0; i < pasted.length; i++) next[i] = pasted[i];
+    setOtpDigits(next);
     setLoiOtp('');
     const focusIdx = Math.min(pasted.length, 5);
     otpInputRefs.current[focusIdx]?.focus();
@@ -191,10 +213,10 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
     try {
       const res = await apiDichVu.guiLaiOtp(emailOtp);
       setDemNguocGuiLai(RESEND_COOLDOWN_SECONDS);
-      setOtpCode('');
-      if (res.data?.otpCode) {
+      setOtpDigits(['', '', '', '', '', '']);
+      if (IS_DEV_MODE && res.data?.otpCode) {
         setDevOtpHint(res.data.otpCode);
-        setOtpCode(res.data.otpCode);
+        setOtpDigits(res.data.otpCode.slice(0, 6).split(''));
       }
       setThongBaoOtp('Đã gửi lại mã OTP mới. Vui lòng kiểm tra hộp thư của bạn!');
       setTimeout(() => otpInputRefs.current[0]?.focus(), 100);
@@ -463,55 +485,64 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
           </form>
         )}
 
-        {/* 1-CLICK DEMO LOGIN SELECTOR DANG BAR (Doc dong tu tai-khoan-mac-dinh.json) */}
-        <div className="mt-8 pt-6 border-t border-slate-100">
-          <p className="text-center text-[11px] font-black uppercase text-slate-400 tracking-wider mb-3">
-            ⚡ 1-Click Đăng Nhập Nhanh (Demo ESportKing Hà Nội)
-          </p>
-          <div className="grid grid-cols-2 gap-2 mb-2">
-            {TAI_KHOAN_MAC_DINH.filter((t) => t.role !== 'STAFF').map((tk) => (
-              <button
-                key={tk.key || tk.email}
-                onClick={() => demoDangNhapNhanh(tk.email, tk.password)}
-                className={`px-2 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-center transition group cursor-pointer ${
-                  tk.role === 'ADMIN'
-                    ? 'hover:bg-rose-50 hover:border-rose-300'
-                    : 'hover:bg-brand-50 hover:border-brand-300'
-                }`}
-              >
-                <span className={`block text-xs font-bold text-slate-800 ${
-                  tk.role === 'ADMIN' ? 'group-hover:text-rose-600' : 'group-hover:text-brand-600'
-                }`}>
-                  {tk.label}
-                </span>
-                <span className="text-[10px] text-slate-400">{tk.email} / {tk.password}</span>
-              </button>
-            ))}
-          </div>
+        {/* 1-CLICK DEMO LOGIN SELECTOR (Chi hien thi trong che do DEV, khong dong goi mat khau vao ban production) */}
+        {IS_DEV_MODE && taiKhoanDemo.length > 0 && (
+          <div className="mt-8 pt-6 border-t border-slate-100">
+            <p className="text-center text-[11px] font-black uppercase text-slate-400 tracking-wider mb-3">
+              ⚡ 1-Click Đăng Nhập Nhanh (Demo Dev Mode)
+            </p>
+            <div className="grid grid-cols-2 gap-2 mb-2">
+              {taiKhoanDemo.filter((t) => t.role !== 'STAFF').map((tk) => (
+                <button
+                  type="button"
+                  key={tk.key || tk.email}
+                  onClick={() => demoDangNhapNhanh(tk.email, tk.password)}
+                  className={`px-2 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-center transition group cursor-pointer ${
+                    tk.role === 'ADMIN'
+                      ? 'hover:bg-rose-50 hover:border-rose-300'
+                      : 'hover:bg-brand-50 hover:border-brand-300'
+                  }`}
+                >
+                  <span className={`block text-xs font-bold text-slate-800 ${
+                    tk.role === 'ADMIN' ? 'group-hover:text-rose-600' : 'group-hover:text-brand-600'
+                  }`}>
+                    {tk.label}
+                  </span>
+                  <span className="text-[10px] text-slate-400">{tk.email}</span>
+                </button>
+              ))}
+            </div>
 
-          <div className="grid grid-cols-3 gap-1.5">
-            {TAI_KHOAN_MAC_DINH.filter((t) => t.role === 'STAFF').map((tk) => (
-              <button
-                key={tk.key || tk.email}
-                onClick={() => demoDangNhapNhanh(tk.email, tk.password)}
-                className="px-1.5 py-2 bg-slate-50 hover:bg-amber-50 hover:border-amber-300 border border-slate-200 rounded-xl text-center transition group cursor-pointer"
-              >
-                <span className="block text-[11px] font-bold text-slate-800 group-hover:text-amber-600">
-                  {tk.label}
-                </span>
-                <span className="text-[9px] text-slate-400 block truncate">
-                  {tk.subLabel || tk.email}
-                </span>
-              </button>
-            ))}
+            <div className="grid grid-cols-3 gap-1.5">
+              {taiKhoanDemo.filter((t) => t.role === 'STAFF').map((tk) => (
+                <button
+                  type="button"
+                  key={tk.key || tk.email}
+                  onClick={() => demoDangNhapNhanh(tk.email, tk.password)}
+                  className="px-1.5 py-2 bg-slate-50 hover:bg-amber-50 hover:border-amber-300 border border-slate-200 rounded-xl text-center transition group cursor-pointer"
+                >
+                  <span className="block text-[11px] font-bold text-slate-800 group-hover:text-amber-600">
+                    {tk.label}
+                  </span>
+                  <span className="text-[9px] text-slate-400 block truncate">
+                    {tk.subLabel || tk.email}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
       </Motion.div>
 
       {/* MODAL XAC MINH OTP CHUYEN NGHIEP */}
       {hienModalOtp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-md animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="otp-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-md animate-in fade-in duration-200"
+        >
           <div className="w-full max-w-md bg-white rounded-[28px] shadow-2xl border border-slate-100 overflow-hidden relative animate-in zoom-in-95 duration-200">
             
             {/* Header Gradient */}
@@ -521,6 +552,7 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
                 onClick={() => setHienModalOtp(false)}
                 className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition cursor-pointer"
                 title="Đóng"
+                aria-label="Đóng hộp thoại OTP"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -529,7 +561,7 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
                 <ShieldCheck className="w-7 h-7 text-white" />
               </div>
 
-              <h3 className="text-xl font-black tracking-tight">Xác Minh Tài Khoản</h3>
+              <h3 id="otp-modal-title" className="text-xl font-black tracking-tight">Xác Minh Tài Khoản</h3>
               <p className="text-xs text-rose-100 mt-1 font-medium">
                 Nhập mã bảo mật 6 chữ số vừa gửi đến hộp thư của bạn
               </p>
@@ -542,7 +574,7 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
 
             {/* Body */}
             <div className="p-6 sm:p-7">
-              {devOtpHint && (
+              {IS_DEV_MODE && devOtpHint && (
                 <div className="mb-4 p-3 bg-brand-50 border border-brand-200 rounded-xl text-xs text-brand-700 font-bold text-center">
                   Mã OTP chế độ test: <span className="text-base tracking-widest text-brand-600">{devOtpHint}</span>
                 </div>
@@ -570,7 +602,7 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
                   </label>
                   <div className="grid grid-cols-6 gap-2 sm:gap-2.5" onPaste={handleOtpPaste}>
                     {[0, 1, 2, 3, 4, 5].map((idx) => {
-                      const val = otpCode[idx] || '';
+                      const val = otpDigits[idx] || '';
                       return (
                         <input
                           key={idx}

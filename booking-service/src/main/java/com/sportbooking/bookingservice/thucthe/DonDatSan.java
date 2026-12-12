@@ -58,6 +58,12 @@ public class DonDatSan {
     @Column(name = "checked_in_at")
     private Instant checkedInAt;
 
+    @Column(name = "refund_amount", precision = 19, scale = 2)
+    private BigDecimal refundAmount;
+
+    @Column(name = "refund_reason", length = 255)
+    private String refundReason;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

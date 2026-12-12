@@ -8,9 +8,11 @@ spring:
     redis:
       host: ${SPRING_DATA_REDIS_HOST:localhost}
       port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
       timeout: 500ms
 
 gateway:
+  token: ${GATEWAY_TOKEN:sport-gateway-verified-token-2026}
   frontend-url: ${FRONTEND_URL:http://localhost:5173}
   user-service-url: ${USER_SERVICE_URL:http://localhost:8081}
   court-service-url: ${COURT_SERVICE_URL:http://localhost:8082}

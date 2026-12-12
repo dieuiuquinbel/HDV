@@ -9,6 +9,9 @@ import com.sportbooking.paymentservice.thucthe.DoiSoatThanhToan;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
+
 @Repository
 public interface KhoDoiSoatThanhToan extends JpaRepository<DoiSoatThanhToan, Long> {
+    List<DoiSoatThanhToan> findTop20ByStatusOrderByIdAsc(String status);
 }

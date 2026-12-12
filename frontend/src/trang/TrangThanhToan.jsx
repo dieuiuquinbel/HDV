@@ -6,7 +6,8 @@
  */
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { apiDichVu } from '../dichvu/api';
+import { apiDichVu, taiVaLuuHoaDonPdf } from '../dichvu/api';
+import { phatChuongThongBao } from '../tienich/dinhDang';
 import QRCode from 'qrcode';
 import { 
   CheckCircle2, 
@@ -25,44 +26,9 @@ import {
   Smartphone,
   Search,
   Ticket,
-  Wallet
+  Wallet,
+  FileDown
 } from 'lucide-react';
-
-// Hàm phát âm thanh chuông "Ting! 🔔" bằng Web Audio API nguyên bản (Apple Pay / MoMo style)
-function phatAmThanhTing() {
-  try {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) return;
-    const ctx = new AudioContextClass();
-    const now = ctx.currentTime;
-
-    // Nốt C6 (1046.5Hz)
-    const osc1 = ctx.createOscillator();
-    const gain1 = ctx.createGain();
-    osc1.type = 'sine';
-    osc1.frequency.setValueAtTime(1046.5, now);
-    gain1.gain.setValueAtTime(0.35, now);
-    gain1.gain.exponentialRampToValueAtTime(0.0001, now + 0.9);
-    osc1.connect(gain1);
-    gain1.connect(ctx.destination);
-    osc1.start(now);
-    osc1.stop(now + 0.9);
-
-    // Nốt E6 (1318.5Hz) ngân sau 0.06s tạo âm sắc chuông vang
-    const osc2 = ctx.createOscillator();
-    const gain2 = ctx.createGain();
-    osc2.type = 'triangle';
-    osc2.frequency.setValueAtTime(1318.5, now + 0.06);
-    gain2.gain.setValueAtTime(0.25, now + 0.06);
-    gain2.gain.exponentialRampToValueAtTime(0.0001, now + 1.2);
-    osc2.connect(gain2);
-    gain2.connect(ctx.destination);
-    osc2.start(now + 0.06);
-    osc2.stop(now + 1.2);
-  } catch (err) {
-    console.warn('Không thể phát âm thanh:', err);
-  }
-}
 
 export default function TrangThanhToan({ user, nguoiDung }) {
   const nguoiDungHienTai = user || nguoiDung;
@@ -325,12 +291,12 @@ export default function TrangThanhToan({ user, nguoiDung }) {
   // Tự động phát âm thanh Ting! và chuyển hướng sang danh sách vé sau khi thanh toán thành công
   useEffect(() => {
     if (booking?.status === 'CONFIRMED') {
-      phatAmThanhTing();
+      phatChuongThongBao();
       try {
         window.dispatchEvent(new Event('cap_nhat_thong_bao'));
       } catch {}
 
-      let giay = 3;
+      let giay = 5;
       setDemNguocChuyenTrang(giay);
       const timer = setInterval(() => {
         giay -= 1;
@@ -387,7 +353,6 @@ export default function TrangThanhToan({ user, nguoiDung }) {
       const targetId = booking?.id || bookingId;
       const resB = await apiDichVu.layChiTietDonDat(targetId);
       setBooking(resB.data);
-      phatAmThanhTing();
       window.dispatchEvent(new Event('cap_nhat_ve'));
       window.dispatchEvent(new Event('cap_nhat_so_du_vi'));
       window.dispatchEvent(new Event('cap_nhat_thong_bao'));
@@ -408,7 +373,6 @@ export default function TrangThanhToan({ user, nguoiDung }) {
       setPayment(res.data);
       const resB = await apiDichVu.layChiTietDonDat(booking.id);
       setBooking(resB.data);
-      phatAmThanhTing();
       window.dispatchEvent(new Event('cap_nhat_ve'));
       window.dispatchEvent(new Event('cap_nhat_so_du_vi'));
       window.dispatchEvent(new Event('cap_nhat_thong_bao'));
@@ -574,7 +538,7 @@ export default function TrangThanhToan({ user, nguoiDung }) {
               </div>
             )}
 
-            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+            <div className="flex flex-col sm:flex-row flex-wrap gap-3 justify-center">
               <Link
                 to="/ve-cua-toi"
                 className="px-8 py-3.5 bg-brand-600 hover:bg-brand-700 text-white rounded-2xl font-black text-sm shadow-xl shadow-brand-500/25 transition flex items-center justify-center gap-2"
@@ -582,6 +546,16 @@ export default function TrangThanhToan({ user, nguoiDung }) {
                 <QrCode className="w-4 h-4" />
                 <span>Mở Mã QR Nhận Sân Ngay</span>
               </Link>
+              {!booking.isKiosk && !booking.isMock && (
+                <button
+                  type="button"
+                  onClick={() => taiVaLuuHoaDonPdf({ paymentId: payment?.id, bookingId: booking.id }).catch(() => setMsg('Không thể tải hóa đơn PDF lúc này.'))}
+                  className="px-6 py-3.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-2xl font-black text-sm transition flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <FileDown className="w-4 h-4" />
+                  <span>Tải Hóa Đơn PDF</span>
+                </button>
+              )}
               <Link
                 to="/tim-san"
                 className="px-6 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-2xl font-bold text-sm transition"

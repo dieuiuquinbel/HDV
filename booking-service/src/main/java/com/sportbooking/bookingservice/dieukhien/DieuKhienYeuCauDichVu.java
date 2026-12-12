@@ -64,7 +64,13 @@ public class DieuKhienYeuCauDichVu {
         BigDecimal totalAmount = BigDecimal.ZERO;
         if (body.get("totalAmount") != null) {
             try {
-                totalAmount = new BigDecimal(String.valueOf(body.get("totalAmount")));
+                BigDecimal parsed = new BigDecimal(String.valueOf(body.get("totalAmount")));
+                if (parsed.compareTo(BigDecimal.ZERO) < 0) {
+                    throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "INVALID_AMOUNT", "Số tiền dịch vụ không được âm.");
+                }
+                totalAmount = parsed;
+            } catch (LoiNghiepVu ex) {
+                throw ex;
             } catch (Exception ignored) {}
         }
 
@@ -119,12 +125,14 @@ public class DieuKhienYeuCauDichVu {
         return "Cơ Sở #" + venueId;
     }
 
+    private static final java.util.Set<String> ALLOWED_STATUSES = java.util.Set.of("PENDING", "IN_PROGRESS", "DELIVERED", "CANCELLED");
+
     @GetMapping("/service-requests")
     public ResponseEntity<List<YeuCauDichVuTaiSan>> layDanhSachYeuCau(
             @RequestParam(required = false) Long venueId,
             @RequestHeader(value = "X-User-Role", required = false) String userRole) {
 
-        if (!"ADMIN".equals(userRole) && !"STAFF".equals(userRole) && !"OWNER".equals(userRole)) {
+        if (!"ADMIN".equals(userRole) && !"STAFF".equals(userRole)) {
             throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN", "Chỉ nhân viên hoặc quản trị viên mới có quyền xem yêu cầu phục vụ.");
         }
 
@@ -149,14 +157,17 @@ public class DieuKhienYeuCauDichVu {
             @RequestBody Map<String, String> body,
             @RequestHeader(value = "X-User-Role", required = false) String userRole) {
 
-        if (!"ADMIN".equals(userRole) && !"STAFF".equals(userRole) && !"OWNER".equals(userRole)) {
+        if (!"ADMIN".equals(userRole) && !"STAFF".equals(userRole)) {
             throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN", "Chỉ nhân viên hoặc quản trị viên mới có quyền xử lý yêu cầu phục vụ.");
         }
 
         YeuCauDichVuTaiSan req = khoYeuCauDichVu.findById(id)
                 .orElseThrow(() -> new LoiNghiepVu(HttpStatus.NOT_FOUND, "SERVICE_REQUEST_NOT_FOUND", "Không tìm thấy yêu cầu phục vụ."));
 
-        String nextStatus = body.getOrDefault("status", "DELIVERED").trim().toUpperCase();
+        String nextStatus = (body != null ? body.getOrDefault("status", "DELIVERED") : "DELIVERED").trim().toUpperCase();
+        if (!ALLOWED_STATUSES.contains(nextStatus)) {
+            throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "INVALID_STATUS", "Trạng thái yêu cầu phục vụ không hợp lệ.");
+        }
         req.setStatus(nextStatus);
         req = khoYeuCauDichVu.save(req);
 

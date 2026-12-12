@@ -10,9 +10,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -28,7 +30,13 @@ public class DichVuGoiThongBaoNoiBo {
             @Value("${notification-service.url:http://localhost:8085}") String notificationServiceUrl,
             @Value("${internal.api-key}") String internalApiKey,
             @Autowired(required = false) RabbitTemplate rabbitTemplate) {
-        this.restClient = RestClient.builder().baseUrl(notificationServiceUrl).build();
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(2));
+        factory.setReadTimeout(Duration.ofSeconds(4));
+        this.restClient = RestClient.builder()
+                .baseUrl(notificationServiceUrl)
+                .requestFactory(factory)
+                .build();
         this.internalApiKey = internalApiKey;
         this.rabbitTemplate = rabbitTemplate;
     }

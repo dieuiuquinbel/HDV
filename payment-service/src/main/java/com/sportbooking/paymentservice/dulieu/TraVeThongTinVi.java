@@ -14,6 +14,7 @@ public class TraVeThongTinVi {
     private Long id;
     private Long userId;
     private BigDecimal balance;
+    private boolean demoMode;
     private String status;
     private Instant createdAt;
     private Instant updatedAt;

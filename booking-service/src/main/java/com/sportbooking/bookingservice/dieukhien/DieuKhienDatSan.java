@@ -130,7 +130,11 @@ public class DieuKhienDatSan {
             targetBookingId = thongTin.bookingId();
             targetCustomerId = thongTin.customerId();
         } else if (yeuCau.containsKey("bookingId") && yeuCau.get("bookingId") != null && !yeuCau.get("bookingId").isBlank()) {
-            targetBookingId = Long.parseLong(yeuCau.get("bookingId").trim());
+            try {
+                targetBookingId = Long.parseLong(yeuCau.get("bookingId").trim());
+            } catch (NumberFormatException ex) {
+                throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "INVALID_BOOKING_ID", "Mã đơn đặt sân không hợp lệ.");
+            }
             var bOpt = khoDonDatSan.findById(targetBookingId)
                     .orElseThrow(() -> new LoiNghiepVu(HttpStatus.NOT_FOUND, "BOOKING_NOT_FOUND", "Không tìm thấy thông tin đơn đặt sân trong hệ thống."));
             targetCustomerId = bOpt.getCustomerId();
@@ -294,19 +298,16 @@ public class DieuKhienDatSan {
             list = Collections.emptyList();
         }
 
+        // Goi batch 1 lan duy nhat thay vi N+1 HTTP calls
+        List<Long> courtIds = list.stream().map(com.sportbooking.bookingservice.thucthe.DonDatSan::getCourtId).distinct().toList();
+        var configMap = dichVuGoiSanNoiBo.layCauHinhSanHangLoat(courtIds, today);
+
         List<Map<String, Object>> res = new java.util.ArrayList<>();
         for (var b : list) {
-            Long bVenueId = null;
-            Long bOwnerId = null;
-            String bCourtName = null;
-            try {
-                var config = dichVuGoiSanNoiBo.layCauHinhSan(b.getCourtId(), b.getBookingDate());
-                if (config != null) {
-                    bCourtName = config.getCourtName();
-                    bVenueId = config.getVenueId();
-                    bOwnerId = config.getOwnerId();
-                }
-            } catch (Exception ignored) {}
+            var config = configMap.get(b.getCourtId());
+            Long bVenueId = config != null ? config.getVenueId() : null;
+            Long bOwnerId = config != null ? config.getOwnerId() : null;
+            String bCourtName = config != null ? config.getCourtName() : null;
 
             // Neu loc theo venueId cu the: LOAI BO cac don chua xac dinh duoc co so hoac khong khop
             if (venueId != null) {
@@ -354,8 +355,8 @@ public class DieuKhienDatSan {
             throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN", "Chỉ quản trị viên hệ thống mới có quyền xem toàn bộ đơn đặt.");
         }
 
-        Pageable phanTrang = PageRequest.of(page, Math.min(size, 100), Sort.by(Sort.Direction.DESC, "createdAt"));
-        return ResponseEntity.ok(khoDonDatSan.findAll(phanTrang).map(b -> dichVuDatSan.layChiTietDonDat(b.getId(), b.getCustomerId(), "ADMIN")));
+        Pageable phanTrang = PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 100), Sort.by(Sort.Direction.DESC, "createdAt"));
+        return ResponseEntity.ok(dichVuDatSan.layDanhSachAdminBatch(phanTrang));
     }
 
     @GetMapping("/admin/statistics/bookings")

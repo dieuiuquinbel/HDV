@@ -25,6 +25,9 @@ public class TraVeGiaoDichThanhToan {
     private String transactionCode;
     private Integer attemptCount;
     private String currentAttemptReference;
+    private String invoiceCode;
+    private Boolean hasInvoice;
+    private Instant invoiceGeneratedAt;
     private Instant createdAt;
 
     public static TraVeGiaoDichThanhToan tuThucThe(GiaoDichThanhToan tx) {
@@ -38,6 +41,9 @@ public class TraVeGiaoDichThanhToan {
                 .transactionCode(tx.getTransactionCode())
                 .attemptCount(tx.getAttemptCount())
                 .currentAttemptReference(tx.getCurrentAttemptReference())
+                .invoiceCode(tx.getInvoiceCode())
+                .hasInvoice(tx.getInvoiceCode() != null && !tx.getInvoiceCode().isBlank())
+                .invoiceGeneratedAt(tx.getInvoiceGeneratedAt())
                 .createdAt(tx.getCreatedAt())
                 .build();
     }

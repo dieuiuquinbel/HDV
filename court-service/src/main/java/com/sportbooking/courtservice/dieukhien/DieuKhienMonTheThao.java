@@ -1,7 +1,7 @@
 /**
  * File: DieuKhienMonTheThao.java
  * Muc dich: Cung cap API lay danh sach cac mon the thao (Sports) va danh muc loai hinh san (Court Types).
- * Chuc nang: Tra ve danh sach 6 mon chinh (Badminton, Football, Pickleball, Tennis, Basketball, Volleyball) phuc vu UI bo loc.
+ * Chuc nang: Tra ve danh sach 4 mon chinh (Football, Badminton, Basketball, Tennis) phuc vu UI bo loc.
  */
 package com.sportbooking.courtservice.dieukhien;
 
@@ -28,15 +28,17 @@ public class DieuKhienMonTheThao {
     @GetMapping
     public ResponseEntity<List<Map<String, Object>>> layDanhSachMonTheThao() {
         List<LoaiTheThao> list = khoLoaiTheThao.findAll();
-        List<Map<String, Object>> res = list.stream().map(s -> {
-            long typeCount = khoLoaiHinhSanCatalog.findBySportTypeId(s.getId()).size();
-            return Map.of(
-                    "id", (Object) s.getId(),
-                    "code", s.getCode(),
-                    "name", s.getName(),
-                    "courtTypeCount", typeCount
-            );
-        }).collect(Collectors.toList());
+        Map<Long, Long> countBySport = khoLoaiHinhSanCatalog.demTheoMonTheThao().stream()
+                .collect(Collectors.toMap(
+                        row -> ((Number) row[0]).longValue(),
+                        row -> ((Number) row[1]).longValue(),
+                        (a, b) -> a));
+        List<Map<String, Object>> res = list.stream().map(s -> Map.of(
+                "id", (Object) s.getId(),
+                "code", s.getCode(),
+                "name", s.getName(),
+                "courtTypeCount", countBySport.getOrDefault(s.getId(), 0L)
+        )).collect(Collectors.toList());
         return ResponseEntity.ok(res);
     }
 

@@ -30,6 +30,7 @@ public class DichVuKiemTraToken {
     public static final String REDIS_KEY_PREFIX = "user:token_version:";
     private static final Duration ACTIVE_CACHE_TTL = Duration.ofMinutes(5);
     private static final Duration LOCKED_CACHE_TTL = Duration.ofSeconds(30);
+    private static final int MAX_LOCAL_CACHE_SIZE = 5000;
 
     private final SecretKey key;
     private final WebClient webClient;
@@ -109,12 +110,12 @@ public class DichVuKiemTraToken {
                         int dbVersion = ((Number) res.get("tokenVersion")).intValue();
                         if (dbVersion < 0) {
                             log.warn("Tai khoan userId={} dang bi khoa hoac khong hop le", userId);
-                            boDemPhienLocal.put(userId, new ThongTinPhien(Integer.MAX_VALUE, Instant.now().plusSeconds(30)));
+                            luuLocalCoGioiHan(userId, new ThongTinPhien(Integer.MAX_VALUE, Instant.now().plusSeconds(30)));
                             luuRedisKhongChan(userId, -1, LOCKED_CACHE_TTL, ghiVaoRedis);
                             return false;
                         }
 
-                        boDemPhienLocal.put(userId, new ThongTinPhien(dbVersion, Instant.now().plusSeconds(60)));
+                        luuLocalCoGioiHan(userId, new ThongTinPhien(dbVersion, Instant.now().plusSeconds(60)));
                         luuRedisKhongChan(userId, dbVersion, ACTIVE_CACHE_TTL, ghiVaoRedis);
                         return tokenVersionTrongJwt >= dbVersion;
                     }
@@ -141,8 +142,19 @@ public class DichVuKiemTraToken {
     }
 
     public void capNhatPhienMoi(Long userId, int phienMoi) {
-        boDemPhienLocal.put(userId, new ThongTinPhien(phienMoi, Instant.now().plusSeconds(60)));
+        luuLocalCoGioiHan(userId, new ThongTinPhien(phienMoi, Instant.now().plusSeconds(60)));
         luuRedisKhongChan(userId, phienMoi, ACTIVE_CACHE_TTL, true);
+    }
+
+    private void luuLocalCoGioiHan(Long userId, ThongTinPhien phien) {
+        if (boDemPhienLocal.size() >= MAX_LOCAL_CACHE_SIZE) {
+            Instant now = Instant.now();
+            boDemPhienLocal.entrySet().removeIf(e -> now.isAfter(e.getValue().hetHanLuc));
+            if (boDemPhienLocal.size() >= MAX_LOCAL_CACHE_SIZE) {
+                boDemPhienLocal.clear();
+            }
+        }
+        boDemPhienLocal.put(userId, phien);
     }
 
     private record ThongTinPhien(int tokenVersion, Instant hetHanLuc) {}

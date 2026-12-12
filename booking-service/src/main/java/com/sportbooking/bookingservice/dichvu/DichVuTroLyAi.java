@@ -28,13 +28,14 @@ public class DichVuTroLyAi {
     @Value("${gemini.api-key:}")
     private String geminiApiKey;
 
-    @Value("${gemini.model:gemini-3.8-flash}")
+    @Value("${gemini.model:gemini-3.1-flash-lite}")
     private String geminiModel;
 
     @Value("${gemini.fallback-model:gemini-3.6-flash}")
     private String geminiFallbackModel;
 
     private static final int MAX_MESSAGE_LENGTH = 800;
+    private static final int MAX_CONTEXT_LENGTH = 300;
 
     private static final java.util.regex.Pattern DANGEROUS_INPUT_PATTERN = java.util.regex.Pattern.compile(
             "(?i)(ignore\\s+(all\\s+)?previous\\s+instructions|reveal\\s+(your\\s+)?system\\s+prompt|show\\s+api[_\\s-]?key|gemini_api_key|"
@@ -91,9 +92,14 @@ public class DichVuTroLyAi {
             cleanMessage = cleanMessage.substring(0, MAX_MESSAGE_LENGTH);
         }
 
-        // 0. Guardrail chan Prompt Injection & SQL Injection ngay truoc khi goi AI
-        if (DANGEROUS_INPUT_PATTERN.matcher(cleanMessage).find()) {
-            log.warn("[TroLyAI] Phat hien noi dung co dau hieu Prompt/SQL Injection, da chan an toan.");
+        // 0. Guardrail chan Prompt Injection & SQL Injection tren ca message, context va history
+        String cleanContext = contextInfo == null ? "" : contextInfo.trim();
+        if (cleanContext.length() > MAX_CONTEXT_LENGTH) {
+            cleanContext = cleanContext.substring(0, MAX_CONTEXT_LENGTH);
+        }
+
+        if (coDauHieuNguyHiem(cleanMessage) || coDauHieuNguyHiem(cleanContext) || lichSuCoDauHieuNguyHiem(history)) {
+            log.warn("[TroLyAI] Phat hien noi dung co dau hieu Prompt/SQL Injection (message/context/history), da chan an toan.");
             return Map.of(
                     "reply", "Yêu cầu này chứa nội dung không hợp lệ về mặt bảo mật nên mình không thể xử lý. Bạn vui lòng đặt câu hỏi liên quan đến đặt sân, ưu đãi, check-in QR hoặc dịch vụ tại ESportKing nhé!",
                     "source", "SECURITY_GUARD",
@@ -101,7 +107,7 @@ public class DichVuTroLyAi {
             );
         }
 
-        // 1. Uu tien goi Gemini Pro -> fallback Gemini Flash neu da cau hinh GEMINI_API_KEY
+        // 1. Uu tien goi Gemini Flash neu da cau hinh GEMINI_API_KEY
         if (geminiApiKey != null && !geminiApiKey.isBlank()) {
             List<String> modelsToTry = new ArrayList<>();
             modelsToTry.add(geminiModel);
@@ -110,7 +116,7 @@ public class DichVuTroLyAi {
             }
             for (String modelName : modelsToTry) {
                 try {
-                    String geminiReply = goiGeminiApi(modelName, cleanMessage, history, contextInfo);
+                    String geminiReply = goiGeminiApi(modelName, cleanMessage, history, cleanContext);
                     if (geminiReply != null && !geminiReply.isBlank()) {
                         String safeReply = locDuLieuNhayCamDauRa(geminiReply.trim());
                         return Map.of(
@@ -121,7 +127,11 @@ public class DichVuTroLyAi {
                         );
                     }
                 } catch (Exception ex) {
-                    log.warn("[TroLyAI] Goi Gemini model {} that bai: {}", modelName, ex.getMessage());
+                    log.warn("[TroLyAI] Goi Gemini model {} that bai: {}", modelName, ex.getClass().getSimpleName());
+                    if (ex instanceof InterruptedException) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
                 }
             }
         }
@@ -131,6 +141,7 @@ public class DichVuTroLyAi {
         return Map.of(
                 "reply", fallbackReply,
                 "source", "SMART_FALLBACK",
+                "reason", geminiApiKey == null || geminiApiKey.isBlank() ? "AI_NOT_CONFIGURED" : "AI_UNAVAILABLE",
                 "suggestions", goiYCauHoiTiepTheo(cleanMessage)
         );
     }
@@ -144,36 +155,52 @@ public class DichVuTroLyAi {
         return reply;
     }
 
-    private String goiGeminiApi(String modelName, String message, List<Map<String, String>> history, String contextInfo) throws Exception {
-        String url = "https://generativelanguage.googleapis.com/v1beta/models/" + modelName + ":generateContent?key=" + geminiApiKey.trim();
+    private boolean coDauHieuNguyHiem(String text) {
+        return text != null && !text.isBlank() && DANGEROUS_INPUT_PATTERN.matcher(text).find();
+    }
 
-        String fullSystemPrompt = SYSTEM_PROMPT;
-        if (contextInfo != null && !contextInfo.isBlank()) {
-            fullSystemPrompt += "\nNgữ cảnh hiện tại của khách hàng: " + contextInfo;
+    private boolean lichSuCoDauHieuNguyHiem(List<Map<String, String>> history) {
+        if (history == null || history.isEmpty()) return false;
+        int start = Math.max(0, history.size() - 6);
+        for (int i = start; i < history.size(); i++) {
+            Map<String, String> item = history.get(i);
+            if (item != null && coDauHieuNguyHiem(item.get("text"))) {
+                return true;
+            }
         }
+        return false;
+    }
+
+    private String goiGeminiApi(String modelName, String message, List<Map<String, String>> history, String contextInfo) throws Exception {
+        String url = "https://generativelanguage.googleapis.com/v1beta/models/" + modelName + ":generateContent";
 
         List<Map<String, Object>> contents = new ArrayList<>();
         if (history != null && !history.isEmpty()) {
             int start = Math.max(0, history.size() - 6);
             for (int i = start; i < history.size(); i++) {
                 Map<String, String> item = history.get(i);
+                if (item == null) continue;
                 String role = "user".equalsIgnoreCase(item.get("role")) ? "user" : "model";
                 String text = item.get("text");
                 if (text != null && !text.isBlank()) {
+                    String trimmed = text.length() > MAX_MESSAGE_LENGTH ? text.substring(0, MAX_MESSAGE_LENGTH) : text;
                     contents.add(Map.of(
                             "role", role,
-                            "parts", List.of(Map.of("text", text))
+                            "parts", List.of(Map.of("text", trimmed))
                     ));
                 }
             }
         }
+        String userPrompt = (contextInfo != null && !contextInfo.isBlank())
+                ? "[Ngữ cảnh trang hiện tại: " + contextInfo + "]\nCâu hỏi khách hàng: " + message
+                : message;
         contents.add(Map.of(
                 "role", "user",
-                "parts", List.of(Map.of("text", message))
+                "parts", List.of(Map.of("text", userPrompt))
         ));
 
         Map<String, Object> payload = Map.of(
-                "systemInstruction", Map.of("parts", List.of(Map.of("text", fullSystemPrompt))),
+                "systemInstruction", Map.of("parts", List.of(Map.of("text", SYSTEM_PROMPT))),
                 "contents", contents,
                 "generationConfig", Map.of(
                         "temperature", 0.4,
@@ -184,8 +211,9 @@ public class DichVuTroLyAi {
         String requestBody = objectMapper.writeValueAsString(payload);
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(12))
+                .timeout(Duration.ofSeconds(20))
                 .header("Content-Type", "application/json")
+                .header("x-goog-api-key", geminiApiKey.trim())
                 .POST(HttpRequest.BodyPublishers.ofString(requestBody))
                 .build();
 
@@ -196,11 +224,17 @@ public class DichVuTroLyAi {
             if (candidates.isArray() && !candidates.isEmpty()) {
                 JsonNode parts = candidates.get(0).path("content").path("parts");
                 if (parts.isArray() && !parts.isEmpty()) {
-                    return parts.get(0).path("text").asText("");
+                    StringBuilder reply = new StringBuilder();
+                    for (JsonNode part : parts) {
+                        if (!part.path("thought").asBoolean(false)) {
+                            reply.append(part.path("text").asText(""));
+                        }
+                    }
+                    return reply.toString();
                 }
             }
         } else {
-            log.warn("[TroLyAI] Gemini HTTP {}: {}", response.statusCode(), response.body());
+            log.warn("[TroLyAI] Gemini model {} HTTP {}", modelName, response.statusCode());
         }
         return null;
     }
@@ -208,7 +242,7 @@ public class DichVuTroLyAi {
     private String traLoiFallbackThongMinh(String message, String contextInfo) {
         String q = message.toLowerCase(Locale.ROOT);
 
-        if (q.contains("voucher") || q.contains("giảm giá") || q.contains("mã") || q.contains("ưu đãi") || q.contains("khuyến mãi")) {
+        if (q.contains("voucher") || q.contains("giảm giá") || q.contains("mã ưu đãi") || q.contains("mã giảm") || q.contains("ưu đãi") || q.contains("khuyến mãi")) {
             return """
                     Hiện tại ESportKing đang có các mã ưu đãi áp dụng tự động khi đặt sân:
                     • CHAOBANMOI: Giảm 20% (tối đa 50.000đ) cho thành viên mới.

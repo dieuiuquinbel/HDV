@@ -9,15 +9,20 @@ import com.sportbooking.paymentservice.dichvu.DichVuThanhToan;
 import com.sportbooking.paymentservice.dulieu.KetQuaTaoGiaoDich;
 import com.sportbooking.paymentservice.dulieu.TraVeGiaoDichThanhToan;
 import com.sportbooking.paymentservice.dulieu.YeuCauTaoThanhToan;
+import com.sportbooking.paymentservice.hoadon.DichVuXuatHoaDonPdf;
 import com.sportbooking.paymentservice.ngoaile.LoiNghiepVu;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -33,6 +38,10 @@ import java.util.Map;
 public class DieuKhienThanhToan {
 
     private final DichVuThanhToan dichVuThanhToan;
+    private final DichVuXuatHoaDonPdf dichVuXuatHoaDonPdf;
+
+    @Value("${app.payment.demo-mode:false}")
+    private boolean demoMode;
 
     @PostMapping("/payments")
     public ResponseEntity<TraVeGiaoDichThanhToan> taoGiaoDich(
@@ -62,6 +71,9 @@ public class DieuKhienThanhToan {
             @PathVariable Long id,
             @RequestHeader(value = "X-User-Id", required = false) Long userId) {
 
+        if (!demoMode) {
+            throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "DEMO_MODE_DISABLED", "Che do mo phong thanh toan da tat");
+        }
         if (userId == null) {
             throw new LoiNghiepVu(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Yeu cau dang nhap");
         }
@@ -74,6 +86,9 @@ public class DieuKhienThanhToan {
             @PathVariable Long id,
             @RequestHeader(value = "X-User-Id", required = false) Long userId) {
 
+        if (!demoMode) {
+            throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "DEMO_MODE_DISABLED", "Che do mo phong thanh toan da tat");
+        }
         if (userId == null) {
             throw new LoiNghiepVu(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Yeu cau dang nhap");
         }
@@ -104,6 +119,39 @@ public class DieuKhienThanhToan {
         }
 
         return ResponseEntity.ok(dichVuThanhToan.layTheoBookingId(bookingId, userId, userRole));
+    }
+
+    @GetMapping("/payments/{id}/invoice")
+    public ResponseEntity<byte[]> taiHoaDonTheoPayment(
+            @PathVariable Long id,
+            @RequestHeader(value = "X-User-Id", required = false) Long userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
+
+        if (userId == null) {
+            throw new LoiNghiepVu(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Yeu cau dang nhap");
+        }
+        DichVuXuatHoaDonPdf.KetQuaTaiHoaDon kq = dichVuXuatHoaDonPdf.taiHoaDonTheoPaymentId(id, userId, userRole);
+        return taoPhanHoiPdf(kq);
+    }
+
+    @GetMapping("/payments/booking/{bookingId}/invoice")
+    public ResponseEntity<byte[]> taiHoaDonTheoBooking(
+            @PathVariable Long bookingId,
+            @RequestHeader(value = "X-User-Id", required = false) Long userId,
+            @RequestHeader(value = "X-User-Role", required = false) String userRole) {
+
+        if (userId == null) {
+            throw new LoiNghiepVu(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Yeu cau dang nhap");
+        }
+        DichVuXuatHoaDonPdf.KetQuaTaiHoaDon kq = dichVuXuatHoaDonPdf.taiHoaDonTheoBookingId(bookingId, userId, userRole);
+        return taoPhanHoiPdf(kq);
+    }
+
+    private ResponseEntity<byte[]> taoPhanHoiPdf(DichVuXuatHoaDonPdf.KetQuaTaiHoaDon kq) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PDF);
+        headers.setContentDisposition(ContentDisposition.attachment().filename(kq.fileName()).build());
+        return ResponseEntity.ok().headers(headers).body(kq.pdfBytes());
     }
 
     @GetMapping("/admin/payments")

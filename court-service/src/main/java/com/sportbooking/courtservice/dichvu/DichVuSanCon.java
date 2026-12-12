@@ -41,10 +41,15 @@ public class DichVuSanCon {
 
     @Transactional
     public TraVeSanCon taoSanCon(Long ownerId, Long venueId, YeuCauTaoSanCon yeuCau) {
+        return taoSanCon(ownerId, "OWNER", venueId, yeuCau);
+    }
+
+    @Transactional
+    public TraVeSanCon taoSanCon(Long ownerId, String userRole, Long venueId, YeuCauTaoSanCon yeuCau) {
         CumSan venue = khoCumSan.findById(venueId)
                 .orElseThrow(() -> new LoiNghiepVu(HttpStatus.NOT_FOUND, "VENUE_NOT_FOUND", "Không tìm thấy cụm sân thi đấu."));
 
-        if (!venue.getOwnerId().equals(ownerId)) {
+        if (!"ADMIN".equals(userRole) && !venue.getOwnerId().equals(ownerId)) {
             throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN", "Bạn không phải chủ sở hữu của cụm sân này.");
         }
 
@@ -173,19 +178,24 @@ public class DichVuSanCon {
 
     @Transactional
     public void capNhatKhungGioHoatDong(Long ownerId, Long courtId, List<YeuCauKhungGioHoatDong> danhSachGio) {
+        capNhatKhungGioHoatDong(ownerId, "OWNER", courtId, danhSachGio);
+    }
+
+    @Transactional
+    public void capNhatKhungGioHoatDong(Long ownerId, String userRole, Long courtId, List<YeuCauKhungGioHoatDong> danhSachGio) {
         SanCon court = khoSanCon.findById(courtId)
                 .orElseThrow(() -> new LoiNghiepVu(HttpStatus.NOT_FOUND, "COURT_NOT_FOUND", "Không tìm thấy sân thi đấu con."));
         CumSan venue = khoCumSan.findById(court.getVenueId())
                 .orElseThrow(() -> new LoiNghiepVu(HttpStatus.NOT_FOUND, "VENUE_NOT_FOUND", "Không tìm thấy cụm sân thi đấu."));
 
-        if (!venue.getOwnerId().equals(ownerId)) {
+        if (!"ADMIN".equals(userRole) && !venue.getOwnerId().equals(ownerId)) {
             throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN", "Bạn không phải chủ sở hữu sân này.");
         }
 
         khoKhungGioHoatDong.deleteByCourtId(courtId);
         for (YeuCauKhungGioHoatDong req : danhSachGio) {
-            if (req.getOpenTime().isAfter(req.getCloseTime())) {
-                throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "INVALID_OPERATING_HOURS", "Giờ mở cửa phải trước giờ đóng cửa.");
+            if (req.getOpenTime() == null || req.getCloseTime() == null || !req.getOpenTime().isBefore(req.getCloseTime())) {
+                throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "INVALID_OPERATING_HOURS", "Giờ mở cửa phải nhỏ hơn giờ đóng cửa.");
             }
             KhungGioHoatDong gio = KhungGioHoatDong.builder()
                     .courtId(courtId)
@@ -199,17 +209,31 @@ public class DichVuSanCon {
 
     @Transactional
     public void capNhatQuyTacGia(Long ownerId, Long courtId, List<YeuCauQuyTacGia> danhSachGia) {
+        capNhatQuyTacGia(ownerId, "OWNER", courtId, danhSachGia);
+    }
+
+    @Transactional
+    public void capNhatQuyTacGia(Long ownerId, String userRole, Long courtId, List<YeuCauQuyTacGia> danhSachGia) {
         SanCon court = khoSanCon.findById(courtId)
                 .orElseThrow(() -> new LoiNghiepVu(HttpStatus.NOT_FOUND, "COURT_NOT_FOUND", "Không tìm thấy sân thi đấu con."));
         CumSan venue = khoCumSan.findById(court.getVenueId())
                 .orElseThrow(() -> new LoiNghiepVu(HttpStatus.NOT_FOUND, "VENUE_NOT_FOUND", "Không tìm thấy cụm sân thi đấu."));
 
-        if (!venue.getOwnerId().equals(ownerId)) {
+        if (!"ADMIN".equals(userRole) && !venue.getOwnerId().equals(ownerId)) {
             throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN", "Bạn không phải chủ sở hữu sân này.");
         }
 
         khoQuyTacGia.deleteByCourtId(courtId);
         for (YeuCauQuyTacGia req : danhSachGia) {
+            if (req.getStartTime() == null || req.getEndTime() == null || !req.getStartTime().isBefore(req.getEndTime())) {
+                throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "INVALID_PRICE_RULE_TIME", "Giờ bắt đầu phải nhỏ hơn giờ kết thúc.");
+            }
+            if (req.getEffectiveFrom() != null && req.getEffectiveTo() != null && req.getEffectiveFrom().isAfter(req.getEffectiveTo())) {
+                throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "INVALID_EFFECTIVE_DATE", "Ngày bắt đầu hiệu lực không được sau ngày kết thúc.");
+            }
+            if (req.getUnitPrice() == null || req.getUnitPrice().compareTo(java.math.BigDecimal.ZERO) <= 0) {
+                throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "INVALID_UNIT_PRICE", "Đơn giá phải lớn hơn 0.");
+            }
             QuyTacGia rule = QuyTacGia.builder()
                     .courtId(courtId)
                     .effectiveFrom(req.getEffectiveFrom())
@@ -271,6 +295,41 @@ public class DichVuSanCon {
                 .closeTime(gio.getCloseTime())
                 .priceRules(matchingRules)
                 .build();
+    }
+
+    @Transactional(readOnly = true)
+    public List<TraVeCauHinhDatSan> layCauHinhDatSanHangLoat(List<Long> courtIds, LocalDate ngayDat) {
+        if (courtIds == null || courtIds.isEmpty()) {
+            return List.of();
+        }
+        List<SanCon> courts = khoSanCon.findAllById(courtIds);
+        if (courts.isEmpty()) {
+            return List.of();
+        }
+        java.util.Set<Long> venueIds = courts.stream().map(SanCon::getVenueId).collect(Collectors.toSet());
+        java.util.Map<Long, CumSan> venueMap = khoCumSan.findAllById(venueIds).stream()
+                .collect(Collectors.toMap(CumSan::getId, v -> v));
+
+        return courts.stream().map(court -> {
+            CumSan venue = venueMap.get(court.getVenueId());
+            return TraVeCauHinhDatSan.builder()
+                    .courtId(court.getId())
+                    .courtName(court.getName())
+                    .courtStatus(court.getStatus().name())
+                    .venueId(venue != null ? venue.getId() : court.getVenueId())
+                    .venueName(venue != null ? venue.getName() : null)
+                    .ownerId(venue != null ? venue.getOwnerId() : null)
+                    .venueStatus(venue != null ? venue.getStatus().name() : null)
+                    .basePrice(court.getBasePrice())
+                    .currency(court.getCurrency())
+                    .slotStepMinutes(court.getSlotStepMinutes())
+                    .minDurationMinutes(court.getMinDurationMinutes())
+                    .maxDurationMinutes(court.getMaxDurationMinutes())
+                    .openTime(LocalTime.of(6, 0))
+                    .closeTime(LocalTime.of(22, 30))
+                    .priceRules(List.of())
+                    .build();
+        }).collect(Collectors.toList());
     }
 
     private void kiemTraThoiLuongSan(Integer slotStep, Integer minDuration, Integer maxDuration) {

@@ -13,5 +13,6 @@ RUN apk add --no-cache maven && mvn clean package -pl notification-service -am -
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 COPY --from=build /build/notification-service/target/*.jar app.jar
+ENV JAVA_OPTS="-Xmx256m"
 EXPOSE 8085
-ENTRYPOINT ["java", "-Duser.timezone=UTC", "-jar", "app.jar"]
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -Duser.timezone=UTC -jar app.jar"]

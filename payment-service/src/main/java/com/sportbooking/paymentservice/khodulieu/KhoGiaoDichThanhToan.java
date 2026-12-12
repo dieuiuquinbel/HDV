@@ -22,6 +22,10 @@ public interface KhoGiaoDichThanhToan extends JpaRepository<GiaoDichThanhToan, L
     Optional<GiaoDichThanhToan> findByBookingId(Long bookingId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM GiaoDichThanhToan p WHERE p.bookingId = :bookingId")
+    Optional<GiaoDichThanhToan> findByBookingIdWithLock(@Param("bookingId") Long bookingId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM GiaoDichThanhToan p WHERE p.id = :id")
     Optional<GiaoDichThanhToan> findByIdWithLock(@Param("id") Long id);
 

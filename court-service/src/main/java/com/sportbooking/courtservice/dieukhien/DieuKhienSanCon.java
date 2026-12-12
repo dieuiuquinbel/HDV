@@ -32,7 +32,7 @@ public class DieuKhienSanCon {
         if (userId == null || (!"OWNER".equals(userRole) && !"ADMIN".equals(userRole))) {
             throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN", "Chỉ chủ sân hoặc quản trị viên mới có quyền tạo sân con.");
         }
-        return ResponseEntity.status(HttpStatus.CREATED).body(dichVuSanCon.taoSanCon(userId, venueId, yeuCau));
+        return ResponseEntity.status(HttpStatus.CREATED).body(dichVuSanCon.taoSanCon(userId, userRole, venueId, yeuCau));
     }
 
     @PutMapping("/courts/{id}")
@@ -71,7 +71,7 @@ public class DieuKhienSanCon {
         if (userId == null || (!"OWNER".equals(userRole) && !"ADMIN".equals(userRole))) {
             throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN", "Bạn không có quyền thiết lập khung giờ hoạt động cho sân này.");
         }
-        dichVuSanCon.capNhatKhungGioHoatDong(userId, id, danhSachGio);
+        dichVuSanCon.capNhatKhungGioHoatDong(userId, userRole, id, danhSachGio);
         return ResponseEntity.ok().build();
     }
 
@@ -85,7 +85,7 @@ public class DieuKhienSanCon {
         if (userId == null || (!"OWNER".equals(userRole) && !"ADMIN".equals(userRole))) {
             throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN", "Bạn không có quyền thiết lập bảng giá cho sân này.");
         }
-        dichVuSanCon.capNhatQuyTacGia(userId, id, danhSachGia);
+        dichVuSanCon.capNhatQuyTacGia(userId, userRole, id, danhSachGia);
         return ResponseEntity.ok().build();
     }
 }

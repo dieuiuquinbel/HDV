@@ -50,8 +50,14 @@ public class TraVeDonDatSan {
     }
 
     public static TraVeDonDatSan tuThucThe(DonDatSan booking, List<KhungGioChiTiet> slots, String courtName, Long venueId, String venueName) {
-        String token = com.sportbooking.bookingservice.baomat.CheckinSecurityUtil.taoMaCheckin(
-                booking.getId(), booking.getCustomerId(), booking.getBookingDate());
+        TrangThaiDonDat status = booking.getStatus();
+        boolean daHuyHoacHetHan = status == TrangThaiDonDat.CANCELLED
+                || status == TrangThaiDonDat.CANCELLED_REFUNDED
+                || status == TrangThaiDonDat.EXPIRED;
+        String token = !daHuyHoacHetHan
+                ? com.sportbooking.bookingservice.baomat.CheckinSecurityUtil.taoMaCheckin(
+                        booking.getId(), booking.getCustomerId(), booking.getBookingDate())
+                : null;
         return TraVeDonDatSan.builder()
                 .id(booking.getId())
                 .customerId(booking.getCustomerId())

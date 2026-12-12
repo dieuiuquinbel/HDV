@@ -74,6 +74,7 @@ export default function ModalViDienTu({ hienThi, onDong, user, onSoDuThayDoi }) 
         }
       }
     } catch (err) {
+      setThongBaoLoi(err.response?.data?.message || 'Chưa tải được thông tin ví. Bạn thử bấm làm mới số dư nhé.');
       console.warn('Loi khi tai thong tin vi:', err);
     } finally {
       setDangTai(false);
@@ -140,11 +141,16 @@ export default function ModalViDienTu({ hienThi, onDong, user, onSoDuThayDoi }) 
       setThongBaoLoi('Số tiền nạp tối thiểu là 10.000 VNĐ.');
       return;
     }
+    if (amount > 5000000) {
+      setThongBaoLoi('Số tiền nạp tối đa mỗi lần là 5.000.000 VNĐ.');
+      return;
+    }
 
     setDangXuLy(true);
     try {
       const phuongThuc = `VietQR - ${nganHangNap.name}`;
-      const res = await apiDichVu.napTienVi({ amount, method: phuongThuc });
+      const idempotencyKey = `topup-${user?.id || 'u'}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const res = await apiDichVu.napTienVi({ amount, method: phuongThuc }, idempotencyKey);
       if (res.data) {
         setKetQuaNap({
           amount,
@@ -286,7 +292,7 @@ export default function ModalViDienTu({ hienThi, onDong, user, onSoDuThayDoi }) 
                 <div className="text-xl sm:text-2xl font-black text-amber-300 leading-tight">
                   {dangTai ? (
                     <span className="text-sm text-slate-300 font-normal">Đang tải...</span>
-                  ) : (
+                  ) : !viData ? 'Chưa tải được' : (
                     `${soDuHienTai.toLocaleString('vi-VN')} đ`
                   )}
                 </div>
@@ -448,11 +454,12 @@ export default function ModalViDienTu({ hienThi, onDong, user, onSoDuThayDoi }) 
                     <div>
                       <div className="flex justify-between items-center mb-1.5">
                         <label className="text-xs font-bold text-slate-700">2. Nhập số tiền muốn nạp (VNĐ)</label>
-                        <span className="text-[11px] text-slate-400">Tối thiểu: 10.000 đ</span>
+                        <span className="text-[11px] text-slate-400">10.000 đ – 5.000.000 đ</span>
                       </div>
                       <input
                         type="number"
                         min="10000"
+                        max="5000000"
                         step="1000"
                         value={soTienNap}
                         onChange={(e) => setSoTienNap(e.target.value)}

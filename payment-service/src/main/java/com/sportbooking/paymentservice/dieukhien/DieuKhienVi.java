@@ -42,13 +42,14 @@ public class DieuKhienVi {
     @PostMapping("/topup")
     public ResponseEntity<TraVeGiaoDichVi> napTien(
             @Valid @RequestBody YeuCauNapTienVi yeuCau,
-            @RequestHeader(value = "X-User-Id", required = false) Long userId) {
+            @RequestHeader(value = "X-User-Id", required = false) Long userId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
 
         if (userId == null) {
             throw new LoiNghiepVu(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Yêu cầu đăng nhập để nạp tiền");
         }
 
-        return ResponseEntity.ok(dichVuVi.napTien(userId, yeuCau.getAmount(), yeuCau.getMethod()));
+        return ResponseEntity.ok(dichVuVi.napTien(userId, yeuCau.getAmount(), yeuCau.getMethod(), idempotencyKey));
     }
 
     @PostMapping("/pay")

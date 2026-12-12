@@ -11,10 +11,13 @@ import com.sportbooking.notificationservice.khodulieu.KhoThongBao;
 import com.sportbooking.notificationservice.thucthe.ThongBao;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @RequiredArgsConstructor
@@ -26,27 +29,40 @@ public class DichVuThongBao {
 
     @Transactional
     public TraVeThongBao taoThongBao(YeuCauTaoThongBao yeuCau) {
-        if (yeuCau.getEventId() != null && !yeuCau.getEventId().trim().isEmpty()) {
-            if (khoThongBao.existsByEventId(yeuCau.getEventId().trim())) {
-                log.info("Thong bao voi eventId={} da ton tai (Idempotent), bo qua tao trung", yeuCau.getEventId());
-                return null;
-            }
+        String eventId = yeuCau.getEventId() != null ? yeuCau.getEventId().trim() : null;
+        if (eventId != null && !eventId.isEmpty() && khoThongBao.existsByEventId(eventId)) {
+            log.info("Thong bao voi eventId={} da ton tai (Idempotent), bo qua tao trung", eventId);
+            return null;
         }
 
         ThongBao tb = ThongBao.builder()
                 .userId(yeuCau.getUserId())
-                .eventId(yeuCau.getEventId())
+                .eventId(eventId)
                 .title(yeuCau.getTitle().trim())
                 .message(yeuCau.getMessage().trim())
                 .type(yeuCau.getType().trim().toUpperCase())
                 .isRead(false)
                 .build();
 
-        tb = khoThongBao.save(tb);
-        log.info("[IN-APP NOTIFICATION] Da luu thong bao toi userId={}: {} - {}", tb.getUserId(), tb.getTitle(), tb.getMessage());
+        try {
+            tb = khoThongBao.saveAndFlush(tb);
+        } catch (DataIntegrityViolationException ex) {
+            log.info("Bat trung lap dong thoi cho eventId={}, bo qua an toan", eventId);
+            return null;
+        }
+        log.info("[IN-APP NOTIFICATION] Da luu thong bao toi userId={}: {}", tb.getUserId(), tb.getTitle());
 
-        // Kich hoat gui Email HTML bat dong bo cho cac su kien quan trong (QR check-in, nhac lich 5h, check-in/out, hoan tien)
-        dichVuGuiEmail.guiEmailThongBaoAsync(yeuCau);
+        // Chi gui Email HTML sau khi transaction DB da commit thanh cong
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dichVuGuiEmail.guiEmailThongBaoAsync(yeuCau);
+                }
+            });
+        } else {
+            dichVuGuiEmail.guiEmailThongBaoAsync(yeuCau);
+        }
         return TraVeThongBao.tuThucThe(tb);
     }
 

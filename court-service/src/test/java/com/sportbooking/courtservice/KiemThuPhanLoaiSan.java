@@ -35,16 +35,16 @@ class KiemThuPhanLoaiSan {
     private KhoLoaiTheThao khoLoaiTheThao;
 
     @Test
-    @DisplayName("Kiem tra he thong da ho tro du ca 6 mon the thao")
-    void testHoTroDu6MonTheThao() {
+    @DisplayName("Kiem tra he thong chuan hoa dung 4 bo mon the thao thuc te")
+    void testHoTroDu4MonTheThao() {
         var allSports = khoLoaiTheThao.findAll();
-        assertTrue(allSports.size() >= 6, "Phai co it nhat 6 mon the thao");
+        assertEquals(4, allSports.size(), "Phai co dung 4 mon the thao thuc te");
         assertTrue(allSports.stream().anyMatch(s -> "FOOTBALL".equals(s.getCode())));
         assertTrue(allSports.stream().anyMatch(s -> "BADMINTON".equals(s.getCode())));
-        assertTrue(allSports.stream().anyMatch(s -> "PICKLEBALL".equals(s.getCode())));
         assertTrue(allSports.stream().anyMatch(s -> "TENNIS".equals(s.getCode())));
         assertTrue(allSports.stream().anyMatch(s -> "BASKETBALL".equals(s.getCode())));
-        assertTrue(allSports.stream().anyMatch(s -> "VOLLEYBALL".equals(s.getCode())));
+        assertFalse(allSports.stream().anyMatch(s -> "PICKLEBALL".equals(s.getCode())));
+        assertFalse(allSports.stream().anyMatch(s -> "VOLLEYBALL".equals(s.getCode())));
     }
 
     @Test

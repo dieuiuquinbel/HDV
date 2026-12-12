@@ -8,7 +8,7 @@
  *  - Ho tro phong to QR toan man hinh (One-click Fullscreen QR Modal) de de dang trinh cho nhan vien quet.
  *  - Ho tro huy don & hoan tien tu dong.
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Ticket,
@@ -28,13 +28,18 @@ import {
   BellRing,
   Plus,
   Check,
-  Navigation
+  Navigation,
+  FileDown
 } from 'lucide-react';
-import { apiDichVu } from '../dichvu/api';
+import { apiDichVu, taiVaLuuHoaDonPdf } from '../dichvu/api';
+import { hienToast } from '../tienich/thongBao';
 import { layThongTinGoogleMapsCoSo } from '../hangso/coSoSportKing';
 import ModalHuyHoanTien from '../thanhphan/ModalHuyHoanTien';
 import ModalGoiDichVuSan from '../thanhphan/ModalGoiDichVuSan';
 import { taoAnhQr, phatChuongThongBao } from '../tienich/dinhDang';
+
+const laTrangThaiDaHuy = (status) =>
+  status === 'CANCELLED' || status === 'CANCELLED_REFUNDED' || status === 'EXPIRED';
 
 export default function TrangVeCuaToi({ user }) {
   const [danhSachDon, setDanhSachDon] = useState([]);
@@ -43,6 +48,7 @@ export default function TrangVeCuaToi({ user }) {
   
   // State luu anh QR Data URL theo donId: { [bookingId]: dataUrl }
   const [banDoQr, setBanDoQr] = useState({});
+  const qrTokenCacheRef = useRef(new Map());
   // Modal phong to QR
   const [vePhongTo, setVePhongTo] = useState(null);
   const [daCopyToken, setDaCopyToken] = useState(false);
@@ -76,14 +82,13 @@ export default function TrangVeCuaToi({ user }) {
   };
 
   // Tai du lieu don dat san (ngam = true se khong hien spinner to gay giat lag)
-  const taiDanhSachVe = async (ngam = false) => {
+  const taiDanhSachVe = useCallback(async (ngam = false) => {
     if (!user) return;
     try {
       if (!ngam) setDangTai(true);
       const res = await apiDichVu.layDonDatCuaToi({ page: 0, size: 50 });
       const ds = res.data?.content || [];
-      
-      // Kiem tra neu co ve cu the nao vua duoc check-in (chuyen sang CHECKED_IN hoac COMPLETED) thi phat chuong Ting 1 lan duy nhat
+
       setDanhSachDon(prev => {
         const coVeVuaDoiTrangThai = prev.length > 0 && ds.some(moi => {
           const cu = prev.find(p => p.id === moi.id);
@@ -96,40 +101,57 @@ export default function TrangVeCuaToi({ user }) {
         return ds;
       });
 
-      // Sinh ma QR cho tat ca cac ve CONFIRMED va COMPLETED
+      // Chi sinh lai anh QR cho ve hop le (CONFIRMED / CHECKED_IN / COMPLETED), bo qua ve da huy hoac cho thanh toan
+      let changed = false;
       const qrMap = {};
       for (const don of ds) {
-        if (don.checkinToken) {
-          try {
-            qrMap[don.id] = await taoAnhQr(don.checkinToken, 300, 1);
-          } catch (e) {
-            console.error('Loi tao QR cho don #' + don.id, e);
+        if (don.checkinToken && ['CONFIRMED', 'CHECKED_IN', 'COMPLETED'].includes(don.status)) {
+          const cached = qrTokenCacheRef.current.get(don.checkinToken);
+          if (cached) {
+            qrMap[don.id] = cached;
+          } else {
+            try {
+              const dataUrl = await taoAnhQr(don.checkinToken, 300, 1);
+              qrTokenCacheRef.current.set(don.checkinToken, dataUrl);
+              qrMap[don.id] = dataUrl;
+              changed = true;
+            } catch {
+              // Bo qua loi sinh QR don le
+            }
           }
         }
       }
-      setBanDoQr(qrMap);
-    } catch (err) {
-      console.error('Loi tai danh sach ve:', err);
+      setBanDoQr(prev => {
+        const prevKeys = Object.keys(prev);
+        const nextKeys = Object.keys(qrMap);
+        if (!changed && prevKeys.length === nextKeys.length && nextKeys.every(k => prev[k] === qrMap[k])) {
+          return prev;
+        }
+        return qrMap;
+      });
+    } catch {
+      if (!ngam) hienToast('Không thể tải danh sách vé lúc này.', 'error');
     } finally {
       if (!ngam) setDangTai(false);
     }
-  };
+  }, [user]);
 
   useEffect(() => {
     taiDanhSachVe();
-  }, [user]);
+  }, [taiDanhSachVe]);
+
+  const coVeChoCheckin = danhSachDon.some(d => d.status === 'CONFIRMED');
 
   // Tu dong polling 3s mot lan de dong bo realtime khi khach dang cho vao san
   useEffect(() => {
-    const coVeChoCheckin = danhSachDon.some(d => d.status === 'CONFIRMED');
-    if (!coVeChoCheckin) return;
+    if (!coVeChoCheckin || !user) return;
 
     const timer = setInterval(() => {
       taiDanhSachVe(true);
     }, 3000);
 
     return () => clearInterval(timer);
-  }, [danhSachDon]);
+  }, [coVeChoCheckin, user, taiDanhSachVe]);
 
   // Lang nghe su kien cap nhat tu tab nhan vien truc ban
   useEffect(() => {
@@ -142,7 +164,7 @@ export default function TrangVeCuaToi({ user }) {
       window.removeEventListener('storage', onSync);
       window.removeEventListener('focus', onSync);
     };
-  }, []);
+  }, [taiDanhSachVe]);
 
   // Mo popup xac nhan huy don & tinh hoan tien theo thoi gian thuc
   const xuLyHuyDon = (don) => {
@@ -160,19 +182,22 @@ export default function TrangVeCuaToi({ user }) {
     } catch {}
   };
 
-  // Tinh toan thong ke
-  const tongVe = danhSachDon.length;
+  // Tinh toan thong ke (Tach rieng ve hoat dong va ve da huy)
+  const veHoatDong = danhSachDon.filter(d => !laTrangThaiDaHuy(d.status));
+  const veDaHuy = danhSachDon.filter(d => laTrangThaiDaHuy(d.status));
+  const tongVe = veHoatDong.length;
   // Ve cho quet = CONFIRMED (da thanh toan, chua duoc nhan vien quet)
   const veChoVaoSan = danhSachDon.filter(d => d.status === 'CONFIRMED');
   const soVeChoVaoSan = veChoVaoSan.length;
-  const veDaXong = danhSachDon.filter(d => d.status === 'COMPLETED').length;
+  const veDaXong = danhSachDon.filter(d => d.status === 'CHECKED_IN' || d.status === 'COMPLETED').length;
+  const soVeDaHuy = veDaHuy.length;
 
-  // Loc danh sach theo tab
+  // Loc danh sach theo tab (Tab Tat ca chi hien thi cac don chua bi huy; don da huy nam rieng o tab Da huy)
   const danhSachHienThi = danhSachDon.filter(don => {
     if (tabLoc === 'READY') return don.status === 'CONFIRMED';
-    if (tabLoc === 'COMPLETED') return don.status === 'COMPLETED';
-    if (tabLoc === 'CANCELLED') return don.status === 'CANCELLED' || don.status === 'CANCELLED_REFUNDED';
-    return true;
+    if (tabLoc === 'COMPLETED') return don.status === 'CHECKED_IN' || don.status === 'COMPLETED';
+    if (tabLoc === 'CANCELLED') return laTrangThaiDaHuy(don.status);
+    return !laTrangThaiDaHuy(don.status);
   });
 
   if (!user) {
@@ -229,7 +254,7 @@ export default function TrangVeCuaToi({ user }) {
 
           <div className="flex items-center gap-2.5 shrink-0">
             <button
-              onClick={taiDanhSachVe}
+              onClick={() => taiDanhSachVe(false)}
               disabled={dangTai}
               className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5 border border-slate-200 shadow-2xs cursor-pointer"
               title="Làm mới danh sách vé"
@@ -308,6 +333,13 @@ export default function TrangVeCuaToi({ user }) {
             }`}
           >
             <span>Đã hủy</span>
+            {soVeDaHuy > 0 && (
+              <span className={`px-2 py-0.5 rounded-full text-[10px] ${
+                tabLoc === 'CANCELLED' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+              }`}>
+                {soVeDaHuy}
+              </span>
+            )}
           </button>
         </div>
 
@@ -341,9 +373,9 @@ export default function TrangVeCuaToi({ user }) {
               const laDangSuDung = don.status === 'CHECKED_IN';
               const laDaHoanTat = don.status === 'COMPLETED';
               const laChoThanhToan = don.status === 'PENDING_PAYMENT';
-              const laDaHuy = don.status === 'CANCELLED' || don.status === 'CANCELLED_REFUNDED';
+              const laDaHuy = laTrangThaiDaHuy(don.status);
               const laDaNhanSan = laDangSuDung || laDaHoanTat;
-              const qrUrl = banDoQr[don.id];
+              const qrUrl = !laDaHuy && !laChoThanhToan ? banDoQr[don.id] : null;
 
               return (
                 <div
@@ -399,7 +431,11 @@ export default function TrangVeCuaToi({ user }) {
                         )}
                         {laDaHuy && (
                           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-600 text-xs font-black">
-                            ĐÃ HỦY & HOÀN TIỀN
+                            {don.status === 'CANCELLED_REFUNDED'
+                              ? 'ĐÃ HỦY & HOÀN TIỀN'
+                              : don.status === 'EXPIRED'
+                                ? 'HẾT HẠN THANH TOÁN'
+                                : 'ĐÃ HỦY'}
                           </span>
                         )}
                       </div>
@@ -423,16 +459,18 @@ export default function TrangVeCuaToi({ user }) {
                                 </p>
                               </div>
                             </div>
-                            <a
-                              href={infoMaps.mapsUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold shadow-xs transition shrink-0"
-                              title="Mở Google Maps chỉ đường đến sân"
-                            >
-                              <Navigation className="w-3.5 h-3.5" />
-                              <span>Chỉ đường Google Maps</span>
-                            </a>
+                            {!laDaHuy && (
+                              <a
+                                href={infoMaps.mapsUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold shadow-xs transition shrink-0"
+                                title="Mở Google Maps chỉ đường đến sân"
+                              >
+                                <Navigation className="w-3.5 h-3.5" />
+                                <span>Chỉ đường Google Maps</span>
+                              </a>
+                            )}
                           </div>
                         );
                       })()}
@@ -460,7 +498,8 @@ export default function TrangVeCuaToi({ user }) {
                         </div>
                       </div>
 
-                      {/* THANH TIẾN TRÌNH VÒNG ĐỜI THUÊ SÂN (ORDER TIMELINE) */}
+                      {/* THANH TIẾN TRÌNH VÒNG ĐỜI THUÊ SÂN (Chỉ hiển thị với đơn chưa hủy) */}
+                      {!laDaHuy && (
                       <div className="pt-2 pb-1 border-t border-slate-100">
                         <div className="text-[11px] font-bold text-slate-400 mb-2 flex items-center justify-between">
                           <span className="flex items-center gap-1.5">
@@ -531,6 +570,7 @@ export default function TrangVeCuaToi({ user }) {
                           </div>
                         </div>
                       </div>
+                      )}
 
                       {/* DANH SÁCH YÊU CẦU DỊCH VỤ TẠI SÂN CỦA VÉ NÀY (LIVE STATUS) */}
                       {(() => {
@@ -597,10 +637,23 @@ export default function TrangVeCuaToi({ user }) {
                               Thanh toán ngay
                             </Link>
                           )}
+                          {['CONFIRMED', 'CHECKED_IN', 'COMPLETED', 'CANCELLED_REFUNDED'].includes(don.status) && (
+                            <button
+                              type="button"
+                              onClick={() => taiVaLuuHoaDonPdf({ bookingId: don.id })
+                                .then((file) => hienToast(`Đã tải hóa đơn ${file}`, 'success'))
+                                .catch(() => hienToast('Hóa đơn PDF cho đơn này chưa sẵn sàng.', 'error'))}
+                              className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl text-xs font-bold transition border border-emerald-200 flex items-center gap-1 cursor-pointer"
+                            >
+                              <FileDown className="w-3.5 h-3.5" />
+                              <span>Hóa đơn PDF</span>
+                            </button>
+                          )}
                           {laChuaQuet && (
                             <button
+                              type="button"
                               onClick={() => xuLyHuyDon(don)}
-                              className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-xs font-bold transition border border-rose-200"
+                              className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-xs font-bold transition border border-rose-200 cursor-pointer"
                             >
                               Hủy & Hoàn tiền
                             </button>
@@ -611,7 +664,28 @@ export default function TrangVeCuaToi({ user }) {
 
                     {/* COT PHAI (4/12): KHỐI MÃ QR CHECK-IN TRỰC TIẾP */}
                     <div className="lg:col-span-4 p-6 sm:p-7 bg-[#fcfcfd] flex flex-col items-center justify-center text-center space-y-3.5">
-                      {qrUrl ? (
+                      {laDaHuy ? (
+                        <div className="p-6 text-center space-y-3">
+                          <div className="w-14 h-14 rounded-2xl bg-slate-100 border border-slate-200 text-slate-400 flex items-center justify-center mx-auto">
+                            <X className="w-7 h-7" />
+                          </div>
+                          <div>
+                            <p className="text-xs font-black text-slate-700">
+                              {don.status === 'CANCELLED_REFUNDED' ? 'Đơn đã hủy & hoàn tiền' : 'Đơn đã bị hủy'}
+                            </p>
+                            <p className="text-[11px] text-slate-400 font-semibold mt-1">
+                              Mã QR check-in đã bị vô hiệu hóa và không còn hiệu lực sử dụng.
+                            </p>
+                          </div>
+                          <Link
+                            to="/tim-san"
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition"
+                          >
+                            <span>Đặt lại sân mới</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </Link>
+                        </div>
+                      ) : qrUrl ? (
                         <>
                           <div className="relative group cursor-pointer" onClick={() => setVePhongTo(don)}>
                             <div className="p-3 bg-white rounded-2xl border-2 border-slate-900 shadow-sm transition transform group-hover:scale-105">
@@ -654,7 +728,7 @@ export default function TrangVeCuaToi({ user }) {
                       ) : (
                         <div className="p-8 text-center text-slate-400 text-xs font-semibold">
                           <QrCode className="w-12 h-12 mx-auto text-slate-300 mb-2" />
-                          Vé chưa tạo mã QR
+                          {laChoThanhToan ? 'Hoàn tất thanh toán để kích hoạt mã QR' : 'Vé chưa tạo mã QR'}
                         </div>
                       )}
                     </div>

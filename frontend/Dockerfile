@@ -3,7 +3,7 @@ WORKDIR /workspace
 COPY tai-khoan-mac-dinh.json ./tai-khoan-mac-dinh.json
 WORKDIR /workspace/frontend
 COPY frontend/package*.json ./
-RUN npm install
+RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 

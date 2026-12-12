@@ -16,6 +16,7 @@ import com.sportbooking.userservice.thucthe.VaiTro;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -34,6 +35,9 @@ public class KhoiTaoDuLieuMau implements CommandLineRunner {
     private final KhoNguoiDung khoNguoiDung;
     private final PasswordEncoder passwordEncoder;
     private final ObjectMapper objectMapper;
+
+    @Value("${app.seed.overwrite-passwords:false}")
+    private boolean overwritePasswords = false;
 
     @Data
     public static class CauHinhTaiKhoan {
@@ -79,7 +83,7 @@ public class KhoiTaoDuLieuMau implements CommandLineRunner {
                 taoCauHinh("admin", "admin@esportking.vn", "admin123", "Chủ Hệ Thống ESportKing", "0900000001", "ADMIN"),
                 taoCauHinh("staff1", "staff_cs1@esportking.vn", "staff123", "Nhân Viên Quầy CS1 - Cầu Giấy", "0900000011", "STAFF"),
                 taoCauHinh("staff2", "staff_cs2@esportking.vn", "staff123", "Nhân Viên Quầy CS2 - Đống Đa", "0900000012", "STAFF"),
-                taoCauHinh("staff3", "staff_cs3@esportking.vn", "staff123", "Nhân Viên Quầy CS3 - Long Biên", "0900000013", "STAFF"),
+                taoCauHinh("staff3", "staff_cs3@esportking.vn", "staff123", "Nhân Viên Quầy CS3 - Hà Đông", "0900000013", "STAFF"),
                 taoCauHinh("customer", "customer@esportking.vn", "customer123", "Khách Hàng Nguyễn Văn A", "0900000003", "CUSTOMER")
         );
     }
@@ -108,18 +112,24 @@ public class KhoiTaoDuLieuMau implements CommandLineRunner {
 
         if (hienCo.isPresent()) {
             NguoiDung user = hienCo.get();
-            user.setEmail(tk.getEmail().trim());
-            user.setPasswordHash(passwordEncoder.encode(tk.getPassword()));
-            if (tk.getFullName() != null && !tk.getFullName().isBlank()) {
+            boolean changed = false;
+            if (!tk.getEmail().trim().equals(user.getEmail())) {
+                user.setEmail(tk.getEmail().trim());
+                changed = true;
+            }
+            if (overwritePasswords) {
+                user.setPasswordHash(passwordEncoder.encode(tk.getPassword()));
+                user.setStatus(TrangThaiNguoiDung.ACTIVE);
+                changed = true;
+            }
+            if (tk.getFullName() != null && !tk.getFullName().isBlank() && !tk.getFullName().equals(user.getFullName())) {
                 user.setFullName(tk.getFullName());
+                changed = true;
             }
-            if (tk.getPhone() != null && !tk.getPhone().isBlank()) {
-                user.setPhone(tk.getPhone());
+            if (changed) {
+                khoNguoiDung.save(user);
+                log.info("Dong bo thong tin tai khoan mac dinh: {} ({})", user.getEmail(), role);
             }
-            user.setRole(role);
-            user.setStatus(TrangThaiNguoiDung.ACTIVE);
-            khoNguoiDung.save(user);
-            log.info("Dong bo tai khoan mac dinh: {} ({})", user.getEmail(), role);
         } else {
             NguoiDung user = NguoiDung.builder()
                     .email(tk.getEmail().trim())

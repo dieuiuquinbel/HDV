@@ -10,7 +10,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiDichVu } from '../dichvu/api';
-import TAI_KHOAN_MAC_DINH from '../../../tai-khoan-mac-dinh.json';
 import CacModalAdmin from '../thanhphan/admin/CacModalAdmin';
 import TrangQuetCheckIn from './TrangQuetCheckIn';
 import { 
@@ -23,7 +22,6 @@ import {
   Bell,
   LogOut,
   RefreshCw, 
-  AlertTriangle, 
   X,
   CheckCircle2,
   Percent,
@@ -42,6 +40,14 @@ import {
   BarChart3,
   Inbox
 } from 'lucide-react';
+
+const CORE_ACCOUNT_EMAILS = new Set([
+  'admin', 'admin@esportking.vn',
+  'staff1', 'staff_cs1@esportking.vn',
+  'staff2', 'staff_cs2@esportking.vn',
+  'staff3', 'staff_cs3@esportking.vn',
+  'customer', 'customer@esportking.vn'
+]);
 
 export default function TrangQuanTriAdmin({ nguoiDung, onDangXuat }) {
   const navigate = useNavigate();
@@ -93,16 +99,15 @@ export default function TrangQuanTriAdmin({ nguoiDung, onDangXuat }) {
 
   const taiThongBaoAdmin = async () => {
     try {
-      const res = await apiDichVu.layThongBaoCuaToi();
-      if (Array.isArray(res.data)) {
-        setThongBaoList(res.data);
-      }
+      const res = await apiDichVu.layThongBaoCuaToi({ page: 0, size: 30 });
+      const list = Array.isArray(res.data?.content) ? res.data.content : (Array.isArray(res.data) ? res.data : []);
+      setThongBaoList(list);
     } catch {}
   };
 
   const danhDauDaDocTatCa = async () => {
     try {
-      await apiDichVu.danhDauDaDocTatCaThongBao();
+      await apiDichVu.danhDauTatCaDaDocThongBao();
       setThongBaoList((prev) => prev.map((tb) => ({ ...tb, isRead: true })));
     } catch {}
   };
@@ -478,7 +483,7 @@ export default function TrangQuanTriAdmin({ nguoiDung, onDangXuat }) {
       },
       {
         id: 3,
-        name: 'Cơ Sở 3 (Long Biên)',
+        name: 'Cơ Sở 3 (Hà Đông)',
         total: cs3.length || 10,
         active: cs3.filter(c => c.status === 'ACTIVE').length,
         maintenance: cs3.filter(c => c.status === 'MAINTENANCE' || c.status === 'INACTIVE').length
@@ -1049,7 +1054,7 @@ export default function TrangQuanTriAdmin({ nguoiDung, onDangXuat }) {
                       <option value="ALL">🏢 Tất cả 3 Cơ Sở</option>
                       <option value="1">Cơ Sở 1 (Cầu Giấy)</option>
                       <option value="2">Cơ Sở 2 (Đống Đa)</option>
-                      <option value="3">Cơ Sở 3 (Long Biên)</option>
+                      <option value="3">Cơ Sở 3 (Hà Đông)</option>
                     </select>
 
                     <select
@@ -1278,10 +1283,7 @@ export default function TrangQuanTriAdmin({ nguoiDung, onDangXuat }) {
                         {filteredUsers.map(user => {
                           const isLocked = user.status === 'LOCKED';
                           const isCurrent = nguoiDung?.id === user.id;
-                          const isCore = TAI_KHOAN_MAC_DINH
-                            .flatMap(t => [t.email, t.legacyEmail].filter(Boolean))
-                            .map(e => e.toLowerCase())
-                            .includes((user.email || '').toLowerCase());
+                          const isCore = CORE_ACCOUNT_EMAILS.has((user.email || '').trim().toLowerCase());
 
                           return (
                             <tr key={user.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition">

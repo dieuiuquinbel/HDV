@@ -18,14 +18,18 @@ import {
   Zap, 
   Check, 
   AlertCircle, 
+  AlertTriangle,
   Tag, 
   ChevronLeft,
   ChevronRight, 
   Sparkles,
-  Star
+  Star,
+  Heart,
+  X
 } from 'lucide-react';
 import { apiDichVu } from '../dichvu/api';
 import { THONG_TIN_CO_SO, BIEN_THE_SAN_CON, DAC_QUYEN_SAN } from '../hangso/coSoSportKing';
+import { DANH_SACH_30_SAN_VAT_LY } from '../hangso/danhSach30San';
 import { DICH_VU_THEO_MON } from '../hangso/danhMucDichVu';
 import {
   DANH_SACH_VOUCHERS_CHUAN as DANH_SACH_VOUCHERS_CHUYEN_SAN,
@@ -36,6 +40,9 @@ import {
   layNgayTheoOffset,
   kiemTraGioQuaKhu
 } from '../tienich/thoiGianSan';
+import { layDanhSachYeuThich, toggleSanYeuThich, langNgheYeuThich } from '../tienich/sanYeuThich';
+import { MA_VOUCHER_DOI_DIEM_SET, GOI_DOI_VOUCHER_THANH_VIEN, layMaVoucherDaDoi, dongBoKhoVoucherTuServer } from '../tienich/thanhVien';
+import { hienToast } from '../tienich/thongBao';
 
 export { tinhTienGiamVoucherThucTe };
 
@@ -51,6 +58,7 @@ export default function TrangChiTietSan({ user: propUser }) {
   // Danh sách sân con tải trực tiếp từ backend
   const [backendCourts, setBackendCourts] = useState([]);
   const [loadingCourts, setLoadingCourts] = useState(false);
+  const idempotencyRef = useRef({ signature: '', key: '' });
 
   useEffect(() => {
     let active = true;
@@ -78,6 +86,41 @@ export default function TrangChiTietSan({ user: propUser }) {
   // Xác định quy mô từ URL param (với football là 5, 7 hoặc 11)
   const sizeParam = searchParams.get('size') || (maMon === 'FOOTBALL' ? '7' : 'default');
   const courtCodeParam = searchParams.get('courtCode') || '';
+
+  // Đồng bộ trạng thái Sân yêu thích cho sân hiện tại
+  const sanVatLyHienTai = useMemo(() => {
+    if (courtCodeParam) {
+      const exact = DANH_SACH_30_SAN_VAT_LY.find(s => s.courtCode === courtCodeParam);
+      if (exact) return exact;
+    }
+    return (
+      DANH_SACH_30_SAN_VAT_LY.find(
+        s => s.venueId === venueIdNum && s.sportCode === maMon && String(s.quyMoCode) === String(sizeParam)
+      ) ||
+      DANH_SACH_30_SAN_VAT_LY.find(s => s.venueId === venueIdNum && s.sportCode === maMon) ||
+      DANH_SACH_30_SAN_VAT_LY.find(s => s.venueId === venueIdNum) ||
+      null
+    );
+  }, [courtCodeParam, venueIdNum, maMon, sizeParam]);
+
+  const [danhSachYeuThich, setDanhSachYeuThich] = useState(() => layDanhSachYeuThich());
+  const [popupDatLienTiep, setPopupDatLienTiep] = useState(null);
+
+  useEffect(() => {
+    return langNgheYeuThich((list) => setDanhSachYeuThich(list));
+  }, []);
+
+  const daYeuThichSanNay = sanVatLyHienTai ? danhSachYeuThich.includes(sanVatLyHienTai.courtCode) : false;
+
+  const xuLyToggleYeuThich = async () => {
+    if (!sanVatLyHienTai) return;
+    const { added, list } = await toggleSanYeuThich(sanVatLyHienTai.courtCode, Boolean(propUser));
+    setDanhSachYeuThich(list);
+    hienToast(
+      added ? `Đã lưu ${sanVatLyHienTai.name} vào Sân yêu thích` : `Đã bỏ ${sanVatLyHienTai.name} khỏi Sân yêu thích`,
+      added ? 'success' : 'info'
+    );
+  };
 
   // Danh sách các biến thể sân chuẩn cho môn & quy mô này (3 - 4 thẻ chuẩn, không nhân bản lộn xộn)
   const danhSachSanBienThe = useMemo(() => {
@@ -197,26 +240,45 @@ export default function TrangChiTietSan({ user: propUser }) {
   // Khung giờ khả dụng từ Backend
   const [khungGioKhaDung, setKhungGioKhaDung] = useState([]);
 
-  // Tải danh sách voucher thật từ Database và kết hợp với dữ liệu chuẩn
+  // Tải danh sách voucher thật từ Database và kết hợp với dữ liệu chuẩn + voucher đổi điểm thành viên
   useEffect(() => {
-    apiDichVu.layDanhSachUuDai()
-      .then(res => {
-        if (Array.isArray(res.data) && res.data.length > 0) {
-          const map = new Map();
-          DANH_SACH_VOUCHERS_CHUYEN_SAN.forEach(v => map.set(v.code, { ...v }));
-          res.data.forEach(v => {
-            const cur = map.get(v.code) || {};
-            map.set(v.code, {
-              ...cur,
-              ...v,
-              desc: v.description || cur.desc || (v.discountPercent ? `Giảm ${v.discountPercent}%` : `Giảm ${Number(v.discountAmount).toLocaleString('vi-VN')}đ`)
-            });
-          });
-          setVouchers(Array.from(map.values()));
+    let active = true;
+    const buildList = (apiList = [], maDaDoi = []) => {
+      const map = new Map();
+      DANH_SACH_VOUCHERS_CHUYEN_SAN.forEach(v => map.set(v.code, { ...v }));
+      GOI_DOI_VOUCHER_THANH_VIEN.forEach(v => {
+        if (maDaDoi.includes(v.code) || voucherUrlParam === v.code) {
+          map.set(v.code, { ...v });
         }
-      })
-      .catch(() => {});
-  }, []);
+      });
+      apiList.forEach(v => {
+        if (MA_VOUCHER_DOI_DIEM_SET.has(v.code) && !maDaDoi.includes(v.code) && voucherUrlParam !== v.code) {
+          return;
+        }
+        const cur = map.get(v.code) || {};
+        map.set(v.code, {
+          ...cur,
+          ...v,
+          desc: v.description || cur.desc || (v.discountPercent ? `Giảm ${v.discountPercent}%` : `Giảm ${Number(v.discountAmount).toLocaleString('vi-VN')}đ`)
+        });
+      });
+      return Array.from(map.values());
+    };
+
+    const cachedRedeemed = layMaVoucherDaDoi(propUser?.id);
+    setVouchers(buildList([], cachedRedeemed));
+
+    Promise.all([
+      apiDichVu.layDanhSachUuDai().then(r => (Array.isArray(r.data) ? r.data : [])).catch(() => []),
+      propUser ? dongBoKhoVoucherTuServer(propUser.id).catch(() => null) : Promise.resolve(null)
+    ]).then(([apiList, memberData]) => {
+      if (!active) return;
+      const redeemed = Array.isArray(memberData?.redeemedCodes) ? memberData.redeemedCodes : layMaVoucherDaDoi(propUser?.id);
+      setVouchers(buildList(apiList, redeemed));
+    });
+
+    return () => { active = false; };
+  }, [propUser, voucherUrlParam]);
 
   // Tải lịch trống khả dụng của sân con đang chọn
   useEffect(() => {
@@ -521,8 +583,34 @@ export default function TrangChiTietSan({ user: propUser }) {
     }
   }, [maMon]);
 
+  // Kiểm tra số đơn đặt liên tiếp trong 60 phút gần nhất để cảnh báo khi đặt từ đơn thứ 3 trở lên
+  const demSoDonDatLienTiepGanDay = async () => {
+    const WINDOW_MS = 60 * 60 * 1000;
+    const now = Date.now();
+    const localKey = `esportking_recent_booking_ts_${propUser?.id || 'guest'}`;
+    let localCount = 0;
+    try {
+      const saved = JSON.parse(localStorage.getItem(localKey) || '[]');
+      const valid = Array.isArray(saved) ? saved.filter((ts) => now - Number(ts) <= WINDOW_MS) : [];
+      localCount = valid.length;
+    } catch {}
+
+    let serverCount = 0;
+    try {
+      const res = await apiDichVu.layDonDatCuaToi({ page: 0, size: 20 });
+      const list = res.data?.content || [];
+      serverCount = list.filter((d) => {
+        if (!d?.createdAt) return false;
+        const createdMs = new Date(d.createdAt).getTime();
+        return Number.isFinite(createdMs) && now - createdMs <= WINDOW_MS;
+      }).length;
+    } catch {}
+
+    return Math.max(localCount, serverCount);
+  };
+
   // Xử lý xác nhận đặt sân & thanh toán
-  const handleXacNhanDatSan = async () => {
+  const handleXacNhanDatSan = async (daXacNhanLienTiep = false) => {
     try {
       setSubmitting(true);
       setErrorMsg(null);
@@ -573,6 +661,22 @@ export default function TrangChiTietSan({ user: propUser }) {
         }
       }
 
+      // Nhắc nhở xác nhận khi người dùng đặt liên tiếp từ đơn thứ 3 trở lên
+      if (!daXacNhanLienTiep) {
+        const soDonGanDay = await demSoDonDatLienTiepGanDay();
+        if (soDonGanDay >= 2) {
+          setPopupDatLienTiep({
+            soDonTruoc: soDonGanDay,
+            soThuTuDon: soDonGanDay + 1,
+            tenSan: previewGia?.courtName || selectedCourt.name,
+            ngayChoi: selectedDate,
+            khungGio: `${gioBatDauHienThi} - ${gioKetThucHienThi}`,
+            tongTien: tongThanhToan
+          });
+          return;
+        }
+      }
+
       // Lưu thông tin đơn đặt tạm vào localStorage để trang Thanh Toán lấy
       const donDatTam = {
         venueId: previewGia?.venueId || venueIdNum,
@@ -617,11 +721,19 @@ export default function TrangChiTietSan({ user: propUser }) {
         addonAmount: tongTienDichVu,
         addonSummary: addonSummaryText
       };
-      const idempotencyKey = `bk_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+      const requestSig = `${targetCourtId}|${selectedDate}|${gioBatDauHienThi}|${durationMinutes}|${selectedVoucher || ''}|${tongTienDichVu}`;
+      if (idempotencyRef.current.signature !== requestSig || !idempotencyRef.current.key) {
+        idempotencyRef.current = {
+          signature: requestSig,
+          key: `bk_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
+        };
+      }
+      const idempotencyKey = idempotencyRef.current.key;
       
       let res = null;
       try {
         res = await apiDichVu.taoDonDat(payloadApi, idempotencyKey);
+        idempotencyRef.current = { signature: '', key: '' };
       } catch (err) {
         const msg = err.response?.data?.message || '';
         if (err.response?.status === 409 || msg.toLowerCase().includes('khoa') || msg.toLowerCase().includes('da bi')) {
@@ -637,6 +749,12 @@ export default function TrangChiTietSan({ user: propUser }) {
       if (res.data?.id) {
         try {
           localStorage.setItem(`esportking_booking_addons_${res.data.id}`, JSON.stringify(donDatTam));
+          const localKey = `esportking_recent_booking_ts_${propUser?.id || 'guest'}`;
+          const nowTs = Date.now();
+          const prevTs = JSON.parse(localStorage.getItem(localKey) || '[]');
+          const recent = (Array.isArray(prevTs) ? prevTs : []).filter((ts) => nowTs - Number(ts) <= 60 * 60 * 1000);
+          localStorage.setItem(localKey, JSON.stringify([...recent, nowTs]));
+          window.dispatchEvent(new CustomEvent('cap_nhat_ve'));
         } catch {}
         navigate(`/thanh-toan/${res.data.id}`);
         return;
@@ -712,14 +830,31 @@ export default function TrangChiTietSan({ user: propUser }) {
                 </p>
               </div>
 
-              {selectedCourt && (
-                <div className="px-4 py-2 rounded-2xl bg-black/40 backdrop-blur-md border border-white/20 text-right self-start sm:self-end shrink-0">
-                  <span className="block text-base font-black text-amber-300 leading-tight">
-                    {Number(selectedCourt.price || 0).toLocaleString('vi-VN')} đ
-                    <span className="text-[11px] font-normal text-slate-200">/giờ</span>
-                  </span>
-                </div>
-              )}
+              <div className="flex items-center gap-2.5 self-start sm:self-end shrink-0">
+                {sanVatLyHienTai && (
+                  <button
+                    type="button"
+                    onClick={xuLyToggleYeuThich}
+                    aria-label={daYeuThichSanNay ? 'Bỏ khỏi Sân yêu thích' : 'Lưu vào Sân yêu thích'}
+                    className={`px-3.5 py-2 rounded-2xl backdrop-blur-md border text-xs font-black flex items-center gap-1.5 transition cursor-pointer active:scale-95 ${
+                      daYeuThichSanNay
+                        ? 'bg-white text-rose-600 border-rose-200 shadow-md'
+                        : 'bg-black/40 hover:bg-white/20 text-white border-white/25'
+                    }`}
+                  >
+                    <Heart className={`w-4 h-4 ${daYeuThichSanNay ? 'fill-rose-500 text-rose-500' : ''}`} />
+                    <span>{daYeuThichSanNay ? 'Đã yêu thích' : 'Yêu thích'}</span>
+                  </button>
+                )}
+                {selectedCourt && (
+                  <div className="px-4 py-2 rounded-2xl bg-black/40 backdrop-blur-md border border-white/20 text-right shrink-0">
+                    <span className="block text-base font-black text-amber-300 leading-tight">
+                      {Number(selectedCourt.price || 0).toLocaleString('vi-VN')} đ
+                      <span className="text-[11px] font-normal text-slate-200">/giờ</span>
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -1525,7 +1660,7 @@ export default function TrangChiTietSan({ user: propUser }) {
                 </div>
               ) : (
                 <button
-                  onClick={handleXacNhanDatSan}
+                  onClick={() => handleXacNhanDatSan(false)}
                   disabled={submitting || previewLoading || !previewGia || !!previewError}
                   className="w-full py-4 bg-brand-600 hover:bg-brand-700 active:scale-95 text-white rounded-2xl font-black text-sm shadow-lg shadow-brand-500/30 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
@@ -1554,6 +1689,80 @@ export default function TrangChiTietSan({ user: propUser }) {
 
         </div>
       </div>
+
+      {/* POPUP NHẮC NHỞ XÁC NHẬN KHI ĐẶT LIÊN TIẾP TỪ ĐƠN THỨ 3 TRỞ LÊN */}
+      {popupDatLienTiep && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-150"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xác nhận đặt sân liên tiếp"
+        >
+          <div className="relative w-full max-w-md bg-white rounded-3xl p-6 sm:p-7 shadow-2xl border border-amber-200 text-left space-y-4">
+            <button
+              type="button"
+              onClick={() => setPopupDatLienTiep(null)}
+              aria-label="Đóng thông báo"
+              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+                  Nhắc nhở đặt liên tiếp
+                </span>
+                <h3 className="text-base font-black text-slate-900 mt-1">
+                  Xác nhận đặt đơn thứ {popupDatLienTiep.soThuTuDon}?
+                </h3>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Hệ thống nhận thấy bạn vừa tạo <strong className="text-amber-700">{popupDatLienTiep.soDonTruoc} đơn đặt sân liên tiếp</strong> trong thời gian ngắn. Để tránh đặt nhầm hoặc trùng lịch, vui lòng xác nhận lại thông tin bên dưới trước khi tiếp tục:
+            </p>
+
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Sân đã chọn:</span>
+                <span className="font-black text-slate-900 text-right">{popupDatLienTiep.tenSan}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Ngày & khung giờ:</span>
+                <span className="font-bold text-slate-800">{popupDatLienTiep.ngayChoi} • {popupDatLienTiep.khungGio}</span>
+              </div>
+              <div className="flex justify-between gap-2 pt-1 border-t border-slate-200/70">
+                <span className="text-slate-500">Tổng thanh toán:</span>
+                <span className="font-black text-brand-600">{Number(popupDatLienTiep.tongTien || 0).toLocaleString('vi-VN')} đ</span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setPopupDatLienTiep(null)}
+                className="flex-1 py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition cursor-pointer"
+              >
+                Kiểm tra lại
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPopupDatLienTiep(null);
+                  handleXacNhanDatSan(true);
+                }}
+                className="flex-1 py-3 px-4 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black shadow-md shadow-brand-500/25 transition cursor-pointer"
+              >
+                Xác nhận đặt tiếp
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

@@ -129,6 +129,9 @@ public class DichVuDatSan {
         }
 
         // 6. Cong tien dich vu kem theo (Addon Services) neu co
+        if (yeuCau.getAddonAmount() != null && yeuCau.getAddonAmount().compareTo(BigDecimal.ZERO) < 0) {
+            throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "INVALID_ADDON_AMOUNT", "Số tiền dịch vụ kèm theo không hợp lệ.");
+        }
         BigDecimal tienDichVu = (yeuCau.getAddonAmount() != null && yeuCau.getAddonAmount().compareTo(BigDecimal.ZERO) > 0)
                 ? yeuCau.getAddonAmount()
                 : BigDecimal.ZERO;
@@ -195,12 +198,15 @@ public class DichVuDatSan {
             khoTranhTrungYeuCau.save(idemp);
         }
 
-        // 11. Gui thong bao dat san thanh cong (dang cho thanh toan)
-        dichVuGoiThongBaoNoiBo.guiThongBao(customerId,
-                "Tạo đơn đặt sân #" + bookingId + " thành công",
-                "Đơn đặt sân ngày " + yeuCau.getBookingDate() + " từ " + startSlot + " đến " + endSlot + " (" + durationMinutes + " phút) đang chờ thanh toán trong 10 phút.",
+        // 11. Chi gui thong bao dat san SAU KHI transaction DB commit thanh cong (tranh dual-write)
+        final Long finalBookingId = bookingId;
+        final String notifMsg = "Đơn đặt sân ngày " + yeuCau.getBookingDate() + " từ " + startSlot + " đến " + endSlot + " (" + durationMinutes + " phút) đang chờ thanh toán trong 10 phút.";
+        chaySauKhiCommit(() -> dichVuGoiThongBaoNoiBo.guiThongBao(
+                customerId,
+                "Tạo đơn đặt sân #" + finalBookingId + " thành công",
+                notifMsg,
                 "BOOKING_CREATED",
-                bookingId);
+                finalBookingId));
 
         return TraVeDonDatSan.tuThucThe(booking, slotDetails, config.getCourtName(), config.getVenueId(), config.getVenueName());
     }
@@ -310,112 +316,115 @@ public class DichVuDatSan {
 
     @Transactional(readOnly = true)
     public Page<TraVeDonDatSan> layDonDatCuaKhach(Long customerId, Pageable pageable) {
-        return khoDonDatSan.findByCustomerId(customerId, pageable)
-                .map(b -> {
-                    List<TraVeDonDatSan.KhungGioChiTiet> slots = khoKhungGioDat.findByBookingId(b.getId()).stream()
-                            .map(s -> TraVeDonDatSan.KhungGioChiTiet.builder().start(s.getSlotStart()).end(s.getSlotEnd()).build())
-                            .collect(Collectors.toList());
-                    String courtName = null;
-                    Long venueId = null;
-                    String venueName = null;
-                    try {
-                        var cfg = dichVuGoiSanNoiBo.layCauHinhSan(b.getCourtId(), b.getBookingDate());
-                        if (cfg != null) {
-                            courtName = cfg.getCourtName();
-                            venueId = cfg.getVenueId();
-                            venueName = cfg.getVenueName();
-                        }
-                    } catch (Exception ignored) {}
-                    return TraVeDonDatSan.tuThucThe(b, slots, courtName, venueId, venueName);
-                });
+        return mapPageVoiCauHinhSanBatch(khoDonDatSan.findByCustomerId(customerId, pageable));
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
+    public Page<TraVeDonDatSan> layDanhSachAdminBatch(Pageable pageable) {
+        return mapPageVoiCauHinhSanBatch(khoDonDatSan.findAll(pageable));
+    }
+
+    private Page<TraVeDonDatSan> mapPageVoiCauHinhSanBatch(Page<DonDatSan> page) {
+        List<Long> courtIds = page.getContent().stream().map(DonDatSan::getCourtId).distinct().collect(Collectors.toList());
+        Map<Long, TraVeCauHinhSanNoiBo> configMap = dichVuGoiSanNoiBo.layCauHinhSanHangLoat(courtIds, LocalDate.now(ZONE_VN));
+        return page.map(b -> {
+            List<TraVeDonDatSan.KhungGioChiTiet> slots = khoKhungGioDat.findByBookingId(b.getId()).stream()
+                    .map(s -> TraVeDonDatSan.KhungGioChiTiet.builder().start(s.getSlotStart()).end(s.getSlotEnd()).build())
+                    .collect(Collectors.toList());
+            TraVeCauHinhSanNoiBo cfg = configMap.get(b.getCourtId());
+            return TraVeDonDatSan.tuThucThe(
+                    b,
+                    slots,
+                    cfg != null ? cfg.getCourtName() : null,
+                    cfg != null ? cfg.getVenueId() : null,
+                    cfg != null ? cfg.getVenueName() : null);
+        });
+    }
+
     public TraVeDonDatSan huyDonDat(Long bookingId, Long userId, String userRole) {
-        DonDatSan booking = khoDonDatSan.findById(bookingId)
-                .orElseThrow(() -> new LoiNghiepVu(HttpStatus.NOT_FOUND, "BOOKING_NOT_FOUND", "Không tìm thấy thông tin đơn đặt sân."));
+        record ThongTinHuy(Long customerId, boolean wasPending, boolean wasConfirmed, BigDecimal soTienHoan, String moTaTiLe, String lyDoHoan) {}
 
-        if (!"ADMIN".equals(userRole) && !booking.getCustomerId().equals(userId)) {
-            throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN", "Bạn không có quyền hủy đơn đặt sân này.");
-        }
+        // Pha 1 (trong DB transaction co PESSIMISTIC_WRITE lock): Kiem tra quyen, chuyen trang thai va giai phong lock slot
+        ThongTinHuy info = transactionTemplate.execute(status -> {
+            DonDatSan booking = khoDonDatSan.findByIdWithLock(bookingId)
+                    .orElseThrow(() -> new LoiNghiepVu(HttpStatus.NOT_FOUND, "BOOKING_NOT_FOUND", "Không tìm thấy thông tin đơn đặt sân."));
 
-        if (booking.getStatus() != TrangThaiDonDat.PENDING_PAYMENT && booking.getStatus() != TrangThaiDonDat.CONFIRMED) {
-            throw new LoiNghiepVu(HttpStatus.CONFLICT, "BOOKING_NOT_CANCELLABLE", "Đơn đặt sân không ở trạng thái có thể hủy.");
-        }
-
-        // Neu da CONFIRMED, kiem tra gio choi da bat dau chua
-        if (booking.getStatus() == TrangThaiDonDat.CONFIRMED) {
-            LocalDateTime startDt = LocalDateTime.of(booking.getBookingDate(), booking.getStartSlot());
-            if (startDt.atZone(ZONE_VN).toInstant().isBefore(Instant.now())) {
-                throw new LoiNghiepVu(HttpStatus.CONFLICT, "BOOKING_ALREADY_STARTED", "Giờ thi đấu đã bắt đầu, không thể thực hiện hủy sân.");
-            }
-        }
-
-        boolean wasPending = (booking.getStatus() == TrangThaiDonDat.PENDING_PAYMENT);
-        boolean wasConfirmed = (booking.getStatus() == TrangThaiDonDat.CONFIRMED);
-
-        if (wasConfirmed) {
-            LocalDateTime startDt = LocalDateTime.of(booking.getBookingDate(), booking.getStartSlot());
-            Instant startInstant = startDt.atZone(ZONE_VN).toInstant();
-            Instant now = Instant.now();
-
-            if (!now.isBefore(startInstant)) {
-                throw new LoiNghiepVu(HttpStatus.CONFLICT, "BOOKING_ALREADY_STARTED", "Giờ thi đấu đã bắt đầu, không thể thực hiện hủy sân.");
+            if (!"ADMIN".equals(userRole) && !booking.getCustomerId().equals(userId)) {
+                throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN", "Bạn không có quyền hủy đơn đặt sân này.");
             }
 
-            // Chinh sach hoan tien ESportKing:
-            // - Truoc >= 12 gio: Hoan 100%
-            // - Truoc 5 gio den duoi 12 gio: Hoan 80%
-            // - Duoi 5 gio (sat gio choi): Hoan 50%
-            long minutesUntilStart = Duration.between(now, startInstant).toMinutes();
-            BigDecimal tiLeHoan;
-            String moTaTiLe;
-            String lyDoHoan;
+            if (booking.getStatus() != TrangThaiDonDat.PENDING_PAYMENT && booking.getStatus() != TrangThaiDonDat.CONFIRMED) {
+                throw new LoiNghiepVu(HttpStatus.CONFLICT, "BOOKING_NOT_CANCELLABLE", "Đơn đặt sân không ở trạng thái có thể hủy.");
+            }
 
-            if (minutesUntilStart >= 12 * 60) {
-                tiLeHoan = BigDecimal.ONE;
-                moTaTiLe = "100%";
-                lyDoHoan = "Hủy đơn trước >= 12 giờ (hoàn 100%)";
-            } else if (minutesUntilStart >= 5 * 60) {
-                tiLeHoan = new BigDecimal("0.80");
-                moTaTiLe = "80%";
-                lyDoHoan = "Hủy đơn từ 5 đến dưới 12 giờ (hoàn 80%)";
+            boolean wasPending = (booking.getStatus() == TrangThaiDonDat.PENDING_PAYMENT);
+            boolean wasConfirmed = (booking.getStatus() == TrangThaiDonDat.CONFIRMED);
+            BigDecimal soTienHoan = BigDecimal.ZERO;
+            String moTaTiLe = null;
+            String lyDoHoan = null;
+
+            if (wasConfirmed) {
+                LocalDateTime startDt = LocalDateTime.of(booking.getBookingDate(), booking.getStartSlot());
+                Instant startInstant = startDt.atZone(ZONE_VN).toInstant();
+                Instant now = Instant.now();
+
+                if (!now.isBefore(startInstant)) {
+                    throw new LoiNghiepVu(HttpStatus.CONFLICT, "BOOKING_ALREADY_STARTED", "Giờ thi đấu đã bắt đầu, không thể thực hiện hủy sân.");
+                }
+
+                long minutesUntilStart = Duration.between(now, startInstant).toMinutes();
+                BigDecimal tiLeHoan;
+                if (minutesUntilStart >= 12 * 60) {
+                    tiLeHoan = BigDecimal.ONE;
+                    moTaTiLe = "100%";
+                    lyDoHoan = "Hủy đơn trước >= 12 giờ (hoàn 100%)";
+                } else if (minutesUntilStart >= 5 * 60) {
+                    tiLeHoan = new BigDecimal("0.80");
+                    moTaTiLe = "80%";
+                    lyDoHoan = "Hủy đơn từ 5 đến dưới 12 giờ (hoàn 80%)";
+                } else {
+                    tiLeHoan = new BigDecimal("0.50");
+                    moTaTiLe = "50%";
+                    lyDoHoan = "Hủy đơn dưới 5 giờ trước giờ chơi (hoàn 50%)";
+                }
+
+                soTienHoan = booking.getTotalAmount().multiply(tiLeHoan).setScale(0, java.math.RoundingMode.HALF_UP);
+                booking.setRefundAmount(soTienHoan);
+                booking.setRefundReason(lyDoHoan);
+                booking.setStatus(TrangThaiDonDat.REFUND_PENDING);
             } else {
-                tiLeHoan = new BigDecimal("0.50");
-                moTaTiLe = "50%";
-                lyDoHoan = "Hủy đơn dưới 5 giờ trước giờ chơi (hoàn 50%)";
+                booking.setStatus(TrangThaiDonDat.CANCELLED);
             }
 
-            BigDecimal soTienHoan = booking.getTotalAmount().multiply(tiLeHoan).setScale(0, java.math.RoundingMode.HALF_UP);
-            booking.setStatus(TrangThaiDonDat.REFUND_PENDING);
-            booking = khoDonDatSan.save(booking);
+            khoDonDatSan.save(booking);
+            khoKhoaKhungGio.deleteByBookingId(bookingId);
+            return new ThongTinHuy(booking.getCustomerId(), wasPending, wasConfirmed, soTienHoan, moTaTiLe, lyDoHoan);
+        });
 
-            // Goi sang payment service thuc hien refund vao Vi ESportKing
-            boolean hoanTienOk = dichVuGoiThanhToanNoiBo.yeuCauHoanTien(bookingId, soTienHoan, lyDoHoan);
+        // Pha 2 (ben ngoai DB transaction): Goi Payment Service de tranh giu DB lock khi goi mang
+        if (info.wasConfirmed()) {
+            boolean hoanTienOk = dichVuGoiThanhToanNoiBo.yeuCauHoanTien(bookingId, info.soTienHoan(), info.lyDoHoan());
             if (hoanTienOk) {
-                booking.setStatus(TrangThaiDonDat.CANCELLED_REFUNDED);
+                transactionTemplate.execute(s -> {
+                    khoDonDatSan.findByIdWithLock(bookingId).ifPresent(b -> {
+                        if (b.getStatus() == TrangThaiDonDat.REFUND_PENDING) {
+                            b.setStatus(TrangThaiDonDat.CANCELLED_REFUNDED);
+                            khoDonDatSan.save(b);
+                        }
+                    });
+                    return null;
+                });
                 String thongBaoMsg = String.format("Đơn đặt sân #%d đã được hủy thành công. Số tiền hoàn %s (%,d đ) đã được cộng thẳng vào Ví SportPay của bạn.",
-                        bookingId, moTaTiLe, soTienHoan.longValue());
-                dichVuGoiThongBaoNoiBo.guiThongBao(booking.getCustomerId(),
-                        "Hủy đơn đặt sân #" + bookingId + " & Hoàn tiền (" + moTaTiLe + ")",
+                        bookingId, info.moTaTiLe(), info.soTienHoan().longValue());
+                dichVuGoiThongBaoNoiBo.guiThongBao(info.customerId(),
+                        "Hủy đơn đặt sân #" + bookingId + " & Hoàn tiền (" + info.moTaTiLe() + ")",
                         thongBaoMsg,
                         "BOOKING_REFUNDED",
                         bookingId);
             } else {
-                // Payment that bai -> giu o REFUND_PENDING de he thong doi soat/reconcile xu ly tiep
-                log.error("Goi hoan tien payment that bai cho bookingId={}, giu REFUND_PENDING", bookingId);
+                log.error("Goi hoan tien payment that bai cho bookingId={}, giu REFUND_PENDING de worker doi soat xu ly", bookingId);
             }
-        } else {
-            booking.setStatus(TrangThaiDonDat.CANCELLED);
-        }
-
-        booking = khoDonDatSan.save(booking);
-
-        // Giai phong khoa khung gio ngay lap tuc
-        khoKhoaKhungGio.deleteByBookingId(bookingId);
-
-        // Neu dang pending payment, thong bao Payment Service danh dau REJECTED_EXPIRED
-        if (wasPending) {
+        } else if (info.wasPending()) {
             dichVuGoiThanhToanNoiBo.tuChoiThanhToan(bookingId, "CANCELLED");
         }
 
@@ -439,88 +448,84 @@ public class DichVuDatSan {
     }
 
     public void xacNhanThanhToanNoiBo(Long bookingId, YeuCauXacNhanThanhToan yeuCau) {
-        DonDatSan booking = khoDonDatSan.findById(bookingId)
-                .orElseThrow(() -> new LoiNghiepVu(HttpStatus.NOT_FOUND, "BOOKING_NOT_FOUND", "Không tìm thấy đơn đặt sân."));
+        // Thuc hien kiem tra & cap nhat nguyen tu trong cung transaction co PESSIMISTIC_WRITE lock (tranh race condition voi TacVuKiemTraHetHan)
+        record KetQuaXacNhan(boolean moiXacNhan, boolean biHetHan, DonDatSan booking) {}
 
-        // Idempotent: Neu da CONFIRMED roi thi tra thanh cong luon
-        if (booking.getStatus() == TrangThaiDonDat.CONFIRMED) {
-            log.info("Don dat {} da duoc xac nhan truoc do (idempotent callback)", bookingId);
-            return;
-        }
+        KetQuaXacNhan ketQua = transactionTemplate.execute(status -> {
+            DonDatSan b = khoDonDatSan.findByIdWithLock(bookingId)
+                    .orElseThrow(() -> new LoiNghiepVu(HttpStatus.NOT_FOUND, "BOOKING_NOT_FOUND", "Không tìm thấy đơn đặt sân."));
 
-        if (booking.getStatus() != TrangThaiDonDat.PENDING_PAYMENT) {
-            throw new LoiNghiepVu(HttpStatus.CONFLICT, "BOOKING_NOT_PAYABLE", "Đơn đặt không ở trạng thái có thể thanh toán (trạng thái: " + booking.getStatus() + ").");
-        }
+            if (b.getStatus() == TrangThaiDonDat.CONFIRMED) {
+                log.info("Don dat {} da duoc xac nhan truoc do (idempotent callback)", bookingId);
+                return new KetQuaXacNhan(false, false, b);
+            }
 
-        if (booking.getExpiredAt().isBefore(Instant.now())) {
-            // Qua han: ghi nhan EXPIRED va xoa lock trong transaction rieng de khong bi rollback
-            transactionTemplate.execute(status -> {
-                DonDatSan b = khoDonDatSan.findById(bookingId).orElse(null);
-                if (b != null && b.getStatus() == TrangThaiDonDat.PENDING_PAYMENT) {
-                    b.setStatus(TrangThaiDonDat.EXPIRED);
-                    khoDonDatSan.save(b);
-                    khoKhoaKhungGio.deleteByBookingId(bookingId);
-                }
-                return null;
-            });
+            if (b.getStatus() != TrangThaiDonDat.PENDING_PAYMENT) {
+                throw new LoiNghiepVu(HttpStatus.CONFLICT, "BOOKING_NOT_PAYABLE",
+                        "Đơn đặt không ở trạng thái có thể thanh toán (trạng thái: " + b.getStatus() + ").");
+            }
+
+            if (b.getExpiredAt() != null && b.getExpiredAt().isBefore(Instant.now())) {
+                b.setStatus(TrangThaiDonDat.EXPIRED);
+                khoDonDatSan.save(b);
+                khoKhoaKhungGio.deleteByBookingId(bookingId);
+                return new KetQuaXacNhan(false, true, b);
+            }
+
+            b.setStatus(TrangThaiDonDat.CONFIRMED);
+            khoDonDatSan.save(b);
+            return new KetQuaXacNhan(true, false, b);
+        });
+
+        if (ketQua.biHetHan()) {
             throw new LoiNghiepVu(HttpStatus.CONFLICT, "BOOKING_NOT_PAYABLE", "Don dat da qua thoi gian thanh toan");
         }
 
-        // Xac nhan thanh cong trong transaction co dieu kien trang thai
-        Boolean capNhatOk = transactionTemplate.execute(status -> {
-            DonDatSan b = khoDonDatSan.findById(bookingId).orElse(null);
-            if (b != null && b.getStatus() == TrangThaiDonDat.PENDING_PAYMENT) {
-                b.setStatus(TrangThaiDonDat.CONFIRMED);
-                khoDonDatSan.save(b);
-                return true;
-            }
-            return false;
-        });
+        if (!ketQua.moiXacNhan()) {
+            // Don dat da CONFIRMED tu truoc -> tra ve thanh cong (idempotent), khong gui trung thong bao/email
+            return;
+        }
 
-        if (Boolean.TRUE.equals(capNhatOk)) {
-            log.info("Xac nhan thanh toan thanh cong cho don dat {} voi paymentId {}", bookingId, yeuCau.getPaymentId());
-            TraVeCauHinhSanNoiBo config = null;
-            try {
-                config = dichVuGoiSanNoiBo.layCauHinhSan(booking.getCourtId(), booking.getBookingDate());
-            } catch (Exception ex) {
-                log.warn("Khong the lay cau hinh san cho thong bao bookingId={}: {}", bookingId, ex.getMessage());
-            }
-            Long venueId = (config != null && config.getVenueId() != null) ? config.getVenueId() : 1L;
-            String tenCoSo = com.sportbooking.bookingservice.cauhinh.ThongTinCoSoUtil.tenCoSo(venueId);
-            String diaChiCoSo = com.sportbooking.bookingservice.cauhinh.ThongTinCoSoUtil.diaChiCoSo(venueId);
-            String mapsUrl = com.sportbooking.bookingservice.cauhinh.ThongTinCoSoUtil.googleMapsUrl(venueId);
-            String tenSan = (config != null && config.getCourtName() != null) ? config.getCourtName() : ("Sân #" + booking.getCourtId());
-            String khungGio = booking.getBookingDate() + " • " + booking.getStartSlot() + " - " + booking.getEndSlot();
-            String checkinToken = com.sportbooking.bookingservice.baomat.CheckinSecurityUtil.taoMaCheckin(
-                    bookingId, booking.getCustomerId(), booking.getBookingDate());
+        DonDatSan booking = ketQua.booking();
+        log.info("Xac nhan thanh toan thanh cong cho don dat {} voi paymentId {}", bookingId, yeuCau.getPaymentId());
+        TraVeCauHinhSanNoiBo config = null;
+        try {
+            config = dichVuGoiSanNoiBo.layCauHinhSan(booking.getCourtId(), booking.getBookingDate());
+        } catch (Exception ex) {
+            log.warn("Khong the lay cau hinh san cho thong bao bookingId={}: {}", bookingId, ex.getMessage());
+        }
+        Long venueId = (config != null && config.getVenueId() != null) ? config.getVenueId() : 1L;
+        String tenCoSo = com.sportbooking.bookingservice.cauhinh.ThongTinCoSoUtil.tenCoSo(venueId);
+        String diaChiCoSo = com.sportbooking.bookingservice.cauhinh.ThongTinCoSoUtil.diaChiCoSo(venueId);
+        String mapsUrl = com.sportbooking.bookingservice.cauhinh.ThongTinCoSoUtil.googleMapsUrl(venueId);
+        String tenSan = (config != null && config.getCourtName() != null) ? config.getCourtName() : ("Sân #" + booking.getCourtId());
+        String khungGio = booking.getBookingDate() + " • " + booking.getStartSlot() + " - " + booking.getEndSlot();
+        String checkinToken = com.sportbooking.bookingservice.baomat.CheckinSecurityUtil.taoMaCheckin(
+                bookingId, booking.getCustomerId(), booking.getBookingDate());
 
-            // Gui thong bao in-app + Email HTML kem anh ma QR Check-in & link Google Maps cho khach hang
-            dichVuGoiThongBaoNoiBo.guiThongBaoKemEmail(
-                    booking.getCustomerId(),
-                    "Thanh toán thành công đơn đặt #" + bookingId,
-                    "Đơn đặt sân " + tenSan + " (" + khungGio + ") tại " + tenCoSo + " đã được xác nhận thanh toán thành công. Mã QR Check-in đã được đính kèm sẵn.",
-                    "PAYMENT_SUCCESS",
-                    bookingId,
-                    checkinToken,
-                    tenSan,
-                    khungGio,
-                    tenCoSo,
-                    diaChiCoSo,
-                    mapsUrl);
+        // Gui thong bao in-app + Email HTML kem anh ma QR Check-in & link Google Maps cho khach hang
+        dichVuGoiThongBaoNoiBo.guiThongBaoKemEmail(
+                booking.getCustomerId(),
+                "Thanh toán thành công đơn đặt #" + bookingId,
+                "Đơn đặt sân " + tenSan + " (" + khungGio + ") tại " + tenCoSo + " đã được xác nhận thanh toán thành công. Mã QR Check-in đã được đính kèm sẵn.",
+                "PAYMENT_SUCCESS",
+                bookingId,
+                checkinToken,
+                tenSan,
+                khungGio,
+                tenCoSo,
+                diaChiCoSo,
+                mapsUrl);
 
-            // Gui thong bao cho Admin & Nhan vien truc quay co so tuong ung
-            try {
-                Long staffUserId = (venueId >= 1 && venueId <= 3) ? (venueId + 1) : 2L;
-                String staffTitle = "[" + tenCoSo + "] Đơn đặt sân mới #" + bookingId;
-                String staffMsg = "[" + tenCoSo + "] Đơn #" + bookingId + " tại " + tenSan + " (" + booking.getBookingDate() + " • " + booking.getStartSlot() + "-" + booking.getEndSlot() + ") đã thanh toán, sẵn sàng Check-in.";
-                dichVuGoiThongBaoNoiBo.guiThongBao(staffUserId, staffTitle, staffMsg, "BOOKING_NEW", bookingId);
-                dichVuGoiThongBaoNoiBo.guiThongBao(1L, staffTitle, staffMsg, "BOOKING_NEW", bookingId);
-            } catch (Exception ex) {
-                log.warn("Khong the gui thong bao don moi cho nhan vien/admin: {}", ex.getMessage());
-            }
-        } else {
-            log.warn("Don dat {} khong con o trang thai PENDING_PAYMENT, bo qua xac nhan", bookingId);
-            throw new LoiNghiepVu(HttpStatus.CONFLICT, "BOOKING_NOT_PAYABLE", "Đơn đặt sân không còn ở trạng thái chờ thanh toán.");
+        // Gui thong bao cho Admin & Nhan vien truc quay co so tuong ung
+        try {
+            Long staffUserId = (venueId >= 1 && venueId <= 3) ? (venueId + 1) : 2L;
+            String staffTitle = "[" + tenCoSo + "] Đơn đặt sân mới #" + bookingId;
+            String staffMsg = "[" + tenCoSo + "] Đơn #" + bookingId + " tại " + tenSan + " (" + booking.getBookingDate() + " • " + booking.getStartSlot() + "-" + booking.getEndSlot() + ") đã thanh toán, sẵn sàng Check-in.";
+            dichVuGoiThongBaoNoiBo.guiThongBao(staffUserId, staffTitle, staffMsg, "BOOKING_NEW", bookingId);
+            dichVuGoiThongBaoNoiBo.guiThongBao(1L, staffTitle, staffMsg, "BOOKING_NEW", bookingId);
+        } catch (Exception ex) {
+            log.warn("Khong the gui thong bao don moi cho nhan vien/admin: {}", ex.getMessage());
         }
     }
 
@@ -613,5 +618,19 @@ public class DichVuDatSan {
 
     private String tinhHashPayload(YeuCauDatSan req) {
         return dichVuTinhGiaVaKiemTraSan.tinhHashPayload(req);
+    }
+
+    private void chaySauKhiCommit(Runnable action) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            action.run();
+                        }
+                    });
+        } else {
+            action.run();
+        }
     }
 }

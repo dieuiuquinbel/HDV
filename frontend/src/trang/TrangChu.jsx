@@ -32,6 +32,7 @@ import {
   Quote
 } from 'lucide-react';
 import { apiDichVu } from '../dichvu/api';
+import { layMaVoucherDaLuu, luuVoucherDongBo } from '../tienich/thanhVien';
 
 // 4 Anh Hero Banner chat luong cao tu dong chuyen sau moi 5 giay
 const SLIDES_HERO = [
@@ -227,7 +228,7 @@ const DANH_SACH_VOUCHERS = [
     title: 'Đại Tiệc Vợt',
     discount: 'Giảm 10%',
     maxText: 'Tối đa 35.000đ',
-    desc: 'Chuyên dụng cho các sân Cầu Lông & Pickleball có mái che',
+    desc: 'Chuyên dụng cho các sân Cầu Lông & Tennis có mái che',
     expire: 'HSD: 20-11-2026',
     tag: 'HOT TREND',
     badgeBg: 'bg-blue-500 text-white'
@@ -306,16 +307,20 @@ export default function TrangChu({ user }) {
     sessionStorage.setItem('sb_welcome_popup_closed', 'true');
   };
 
-  // 3. Kho Voucher State (Luu vao localStorage, loai bo ma da su dung)
-  const [savedVouchers, setSavedVouchers] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('sportbooking_saved_vouchers') || '["CHAOBANMOI"]');
-    } catch {
-      return ['CHAOBANMOI'];
-    }
-  });
+  // 3. Kho Voucher State (Dong bo DB MySQL khi da dang nhap + cache localStorage)
+  const [savedVouchers, setSavedVouchers] = useState(() => layMaVoucherDaLuu());
 
-  const [usedVouchers, setUsedVouchers] = useState(() => {
+  useEffect(() => {
+    const onSync = () => setSavedVouchers(layMaVoucherDaLuu());
+    window.addEventListener('cap_nhat_thanh_vien', onSync);
+    window.addEventListener('storage', onSync);
+    return () => {
+      window.removeEventListener('cap_nhat_thanh_vien', onSync);
+      window.removeEventListener('storage', onSync);
+    };
+  }, []);
+
+  const [usedVouchers] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('sportbooking_used_vouchers') || '[]');
     } catch {
@@ -325,14 +330,10 @@ export default function TrangChu({ user }) {
 
   const [hienTatCaVoucher, setHienTatCaVoucher] = useState(false);
 
-  // Xu ly Luu ma voucher
-  const handleLuuVoucher = (code) => {
-    let updated;
-    if (!savedVouchers.includes(code)) {
-      updated = [...savedVouchers, code];
-      setSavedVouchers(updated);
-      localStorage.setItem('sportbooking_saved_vouchers', JSON.stringify(updated));
-    }
+  // Xu ly Luu ma voucher (luu thang xuong DB neu da dang nhap)
+  const handleLuuVoucher = async (code) => {
+    const updated = await luuVoucherDongBo(code, Boolean(user), user?.id);
+    setSavedVouchers(updated);
   };
 
   // Xu ly Dung ngay -> Chuyen sang Tim san voi ma duoc ap
@@ -406,7 +407,7 @@ export default function TrangChu({ user }) {
               </h3>
 
               <p className="text-xs sm:text-sm text-slate-500 leading-relaxed mb-5">
-                Đăng ký tài khoản ngay hôm nay để nhận ngay <strong className="text-rose-600 font-bold">Voucher giảm 20%</strong> cho lần đặt sân đầu tiên và <strong className="text-amber-600 font-bold">250 xu tích lũy</strong>!
+                Đăng ký tài khoản ngay hôm nay để nhận ngay <strong className="text-rose-600 font-bold">Voucher giảm 20%</strong> cho lần đặt sân đầu tiên và <strong className="text-amber-600 font-bold">tích 10 điểm / 10.000đ</strong> đổi ưu đãi!
               </p>
 
               {/* The Voucher mo ta */}
@@ -622,7 +623,7 @@ export default function TrangChu({ user }) {
                   {user.fullName || 'Bạn yêu thể thao'}! Sẵn sàng cho buổi tập hôm nay chưa?
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Bạn đang có <strong className="text-amber-600 font-bold">250 xu tích lũy</strong> và các ưu đãi đặt sân đang mở.
+                  Tích <strong className="text-amber-600 font-bold">10 điểm / 10.000đ</strong> cho mỗi đơn đặt sân để thăng hạng và đổi voucher ưu đãi.
                 </p>
               </div>
             </div>

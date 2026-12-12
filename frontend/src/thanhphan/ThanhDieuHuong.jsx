@@ -15,7 +15,6 @@ import {
   Coins, 
   LogOut, 
   Shield, 
-  Building2, 
   Menu, 
   X,
   Ticket,
@@ -26,58 +25,13 @@ import {
   Clock,
   ArrowRight,
   CreditCard,
-  Wallet
+  Wallet,
+  BookOpen
 } from 'lucide-react';
 import { apiDichVu } from '../dichvu/api';
+import { nhanDienCoSoTuEmail } from '../hangso/coSoSportKing';
+import { tinhThongTinThanhVien, dongBoKhoVoucherTuServer } from '../tienich/thanhVien';
 import ModalViDienTu from './ModalViDienTu';
-
-// Danh sach thong bao chuan thuong hieu ESportKing Ha Noi
-const THONG_BAO_MAU = [
-  {
-    id: 1,
-    type: 'PROMO',
-    tag: 'Khuyến mãi',
-    title: 'Sale giờ vàng tại ESportKing! 🤩',
-    desc: 'Voucher CHAOBANMOI giảm 20% đang chờ bạn chốt đơn đặt sân cầu lông & bóng đá tối nay tại 3 cơ sở Hà Nội!',
-    time: 'Hôm nay, 14:06',
-    unread: true,
-    badgeColor: 'bg-rose-500',
-    icon: '🎁'
-  },
-  {
-    id: 2,
-    type: 'PROMO',
-    tag: 'Khuyến mãi',
-    title: 'Ưu đãi đặt sân Tennis & Pickleball 🎉',
-    desc: 'Tặng nước giải khát miễn phí và giảm 30.000đ cho đơn đặt sân tại Cơ Sở 2 (Đống Đa) & Cơ Sở 3 (Long Biên).',
-    time: 'Hôm qua, 09:30',
-    unread: true,
-    badgeColor: 'bg-amber-500',
-    icon: '🔥'
-  },
-  {
-    id: 3,
-    type: 'BOOKING',
-    tag: 'Đơn đặt sân',
-    title: 'Đặt sân thành công! Mã đơn #EK2026 🏟️',
-    desc: 'Sân Cầu Lông A1 tại Cơ Sở 1 (Cầu Giấy - Số 18 Duy Tân) đã giữ chỗ cho bạn từ 18:00 - 20:00 hôm nay. Chúc bạn thi đấu thăng hoa!',
-    time: '02-11-2026',
-    unread: true,
-    badgeColor: 'bg-emerald-500',
-    icon: '✅'
-  },
-  {
-    id: 4,
-    type: 'REMINDER',
-    tag: 'Nhắc nhở',
-    title: 'Nhắc lịch thi đấu sắp diễn ra ⏰',
-    desc: 'Còn 2 tiếng nữa là đến giờ thi đấu tại Sân Bóng Đá B1 - Cơ Sở 2 (Đống Đa). Đừng quên quét mã QR check-in tại quầy nhé!',
-    time: '01-11-2026',
-    unread: false,
-    badgeColor: 'bg-blue-500',
-    icon: '⚽'
-  }
-];
 
 export default function ThanhDieuHuong({ user, onDangXuat }) {
   const location = useLocation();
@@ -88,10 +42,11 @@ export default function ThanhDieuHuong({ user, onDangXuat }) {
   const [tabThongBao, setTabThongBao] = useState('ALL');
   const [menuMoRong, setMenuMoRong] = useState(false);
   const [hienPopupThongBao, setHienPopupThongBao] = useState(false);
-  const [danhSachThongBao, setDanhSachThongBao] = useState(user ? [] : THONG_BAO_MAU);
+  const [danhSachThongBao, setDanhSachThongBao] = useState([]);
   const [hienDropdownAvatar, setHienDropdownAvatar] = useState(false);
   const [hienModalVi, setHienModalVi] = useState(false);
   const [soDuVi, setSoDuVi] = useState(0);
+  const [thongTinHang, setThongTinHang] = useState(null);
 
   const dropdownAvatarRef = useRef(null);
   const dropdownThongBaoRef = useRef(null);
@@ -116,10 +71,7 @@ export default function ThanhDieuHuong({ user, onDangXuat }) {
       return;
     }
     try {
-      let venueId = Number(localStorage.getItem('esportking_active_station') || 1);
-      if (user.email?.includes('cs1')) venueId = 1;
-      else if (user.email?.includes('cs2')) venueId = 2;
-      else if (user.email?.includes('cs3')) venueId = 3;
+      const venueId = nhanDienCoSoTuEmail(user.email) || Number(localStorage.getItem('esportking_active_station') || 1);
       const res = await apiDichVu.layDanhSachYeuCauDichVu({ venueId });
       if (Array.isArray(res?.data)) {
         setSoYeuCauDangCho(res.data.filter(r => r.status === 'PENDING').length);
@@ -198,20 +150,35 @@ export default function ThanhDieuHuong({ user, onDangXuat }) {
     }
   };
 
-  // Kiem tra so luong ve chua duoc nhan vien quet check-in de hien thi cham do
+  // Kiem tra so luong ve chua duoc nhan vien quet check-in & dong bo diem hang thanh vien tu MySQL
   const taiSoVeChuaQuet = async () => {
     if (!user || user.role === 'STAFF' || user.role === 'ADMIN') return;
     try {
-      const res = await apiDichVu.layDonDatCuaToi({ page: 0, size: 50 });
-      const ds = res.data?.content || [];
+      const [resBookings, serverMember] = await Promise.all([
+        apiDichVu.layDonDatCuaToi({ page: 0, size: 50 }),
+        dongBoKhoVoucherTuServer(user.id)
+      ]);
+      const ds = resBookings.data?.content || [];
       const countChuaQuet = ds.filter(d => d.status === 'CONFIRMED').length;
       setSoVeChuaQuet(countChuaQuet);
+      setThongTinHang(tinhThongTinThanhVien(user.id, ds, serverMember));
     } catch (e) {
       console.warn('Khong the lay danh sach ve de tinh cham do:', e);
     }
   };
 
   useEffect(() => {
+    if (!user) {
+      setDanhSachThongBao([]);
+      setSoThongBaoChuaDoc(0);
+      setSoVeChuaQuet(0);
+      setSoDuVi(0);
+      setSoYeuCauDangCho(0);
+      setThongTinHang(null);
+      return;
+    }
+
+    setSoDuVi(0);
     taiThongBao();
     taiSoVeChuaQuet();
     taiSoDuVi();
@@ -234,11 +201,13 @@ export default function ThanhDieuHuong({ user, onDangXuat }) {
     window.addEventListener('cap_nhat_thong_bao', handleCapNhat);
     window.addEventListener('cap_nhat_ve', handleCapNhat);
     window.addEventListener('cap_nhat_so_du_vi', handleCapNhat);
+    window.addEventListener('cap_nhat_thanh_vien', handleCapNhat);
     window.addEventListener('cap_nhat_so_yeu_cau', handleCapNhatSoYeuCau);
     return () => {
       window.removeEventListener('cap_nhat_thong_bao', handleCapNhat);
       window.removeEventListener('cap_nhat_ve', handleCapNhat);
       window.removeEventListener('cap_nhat_so_du_vi', handleCapNhat);
+      window.removeEventListener('cap_nhat_thanh_vien', handleCapNhat);
       window.removeEventListener('cap_nhat_so_yeu_cau', handleCapNhatSoYeuCau);
     };
   }, [user]);
@@ -328,6 +297,10 @@ export default function ThanhDieuHuong({ user, onDangXuat }) {
         count: soVeChuaQuet
       }
     );
+  }
+
+  if (!user || user.role === 'ADMIN') {
+    navItems.push({ to: '/api-docs', label: 'Danh sách API', icon: BookOpen });
   }
 
   const laDuongDanHienTai = (path) => {
@@ -506,10 +479,22 @@ export default function ThanhDieuHuong({ user, onDangXuat }) {
                   </div>
 
                   <div className="max-h-[360px] overflow-y-auto divide-y divide-slate-100">
-                    {danhSachLoc.length === 0 ? (
+                    {!user ? (
+                      <div className="p-8 text-center text-slate-400 text-xs space-y-3">
+                        <Bell className="w-8 h-8 text-slate-300 mx-auto" />
+                        <p className="font-semibold text-slate-500">Vui lòng đăng nhập để xem thông báo đặt sân và giao dịch của bạn.</p>
+                        <Link
+                          to="/dang-nhap"
+                          onClick={() => setHienPopupThongBao(false)}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition"
+                        >
+                          Đăng nhập ngay
+                        </Link>
+                      </div>
+                    ) : danhSachLoc.length === 0 ? (
                       <div className="p-8 text-center text-slate-400 text-sm">
                         <Sparkles className="w-8 h-8 text-slate-300 mx-auto mb-2 animate-pulse" />
-                        <p>Không có thông báo nào trong mục này</p>
+                        <p>Chưa có thông báo nào trong mục này</p>
                       </div>
                     ) : (
                       danhSachLoc.map((tb) => (
@@ -585,7 +570,10 @@ export default function ThanhDieuHuong({ user, onDangXuat }) {
                         {user.role === 'CUSTOMER' && (
                           <div className="mt-1 flex items-center gap-1.5">
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200/60">
-                              <Coins className="w-2.5 h-2.5 text-amber-500" /> 250 xu tích lũy
+                              <Coins className="w-2.5 h-2.5 text-amber-500" />
+                              {thongTinHang
+                                ? `${thongTinHang.hangHienTai.icon} ${thongTinHang.hangHienTai.name} • ${thongTinHang.diemTieuDung.toLocaleString('vi-VN')} điểm`
+                                : '🥉 Đồng • 0 điểm'}
                             </span>
                           </div>
                         )}

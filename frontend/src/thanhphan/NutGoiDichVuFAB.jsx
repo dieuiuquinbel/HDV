@@ -3,7 +3,7 @@
  * Muc dich: Widget Tro Ly ESportKing 2-trong-1 nho gon, lien mach, ho tro keo-tha (Drag & Drop) va nut an (x):
  *  - Mac dinh dat o goc duoi ben trai man hinh; nguoi dung co the nhan giu chuot keo sang bat ky vi tri nao.
  *  - Nut 'x' nho ngay canh logo de an chatbot (hien 1 the mini nho o mep de mo lai bat cu luc nao).
- *  - Tab 1: Chatbot Tro Ly AI 24/7 (Gemini 3.8 Flash + Smart Fallback).
+ *  - Tab 1: Chatbot Tro Ly AI 24/7 (Gemini + Smart Fallback).
  *  - Tab 2: Phuc Vu Tai San (tu dong mo khoa khi khach da CHECKED_IN, khong con nut thua ben ngoai).
  */
 import React, { useState, useEffect, useRef } from 'react';
@@ -19,7 +19,9 @@ import {
   MapPin,
   Lock,
   Ticket,
-  Loader2
+  Loader2,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { apiDichVu } from '../dichvu/api';
 import { DANH_MUC_KIOSK } from '../hangso/danhMucDichVu';
@@ -44,11 +46,16 @@ const GOI_Y_MAC_DINH = [
   'Hủy & hoàn tiền',
   'Địa chỉ 3 cơ sở',
   'Giá & giờ vàng',
-  'Lỗi QR check-in'
+  'Lỗi QR check-in',
+  'Cách gọi nước tại sân?'
 ];
 
 // Bo cau tra loi FAQ co san (tra loi tuc thi 0ms, khong ton token AI)
 const FAQ_CO_SAN = [
+  {
+    keys: ['cách gọi nước', 'gọi đồ', 'phục vụ tại sân'],
+    reply: 'Sau khi nhân viên quét QR nhận sân, mở tab "Phục Vụ Sân" trong khung trợ lý, chọn sân đang chơi và món cần gọi, rồi bấm "Gửi Nhân Viên". Nếu tab còn khóa, hãy kiểm tra đơn đã ở trạng thái CHECKED_IN chưa.'
+  },
   {
     keys: ['mã giảm giá', 'voucher', 'ưu đãi', 'khuyến mãi'],
     reply:
@@ -169,6 +176,8 @@ export default function NutGoiDichVuFAB({ user }) {
   const [dangTraLoi, setDangTraLoi] = useState(false);
   const [goiYCauHoi, setGoiYCauHoi] = useState(GOI_Y_MAC_DINH);
   const cuoiChatRef = useRef(null);
+  const thanhGoiYRef = useRef(null);
+  const keoGoiYRef = useRef({ active: false, moved: false, startX: 0, scrollLeft: 0 });
 
   // === STATE GOI DICH VU TAI SAN ===
   const [tabKiosk, setTabKiosk] = useState('DRINK');
@@ -336,18 +345,29 @@ export default function NutGoiDichVuFAB({ user }) {
       const botReply = res.data?.reply || 'Xin lỗi, mình chưa thể xử lý câu hỏi này. Bạn thử hỏi lại nhé!';
       const source = res.data?.source || 'SMART_FALLBACK';
       if (Array.isArray(res.data?.suggestions) && res.data.suggestions.length > 0) {
-        setGoiYCauHoi(res.data.suggestions);
+        setGoiYCauHoi([...new Set([...res.data.suggestions, ...GOI_Y_MAC_DINH])]);
       }
 
       setTinNhan(prev => [...prev, { id: `b-${Date.now()}`, role: 'model', text: botReply, source }]);
-    } catch {
+    } catch (error) {
+      const status = error.response?.status;
+      const code = error.response?.data?.code;
+      const errorText = status === 429
+        ? 'Bạn gửi câu hỏi quá nhanh. Vui lòng thử lại sau 1 phút.'
+        : status === 401
+        ? 'Phiên đăng nhập đã hết hạn. Bạn đăng nhập lại rồi thử nhé.'
+        : code === 'CSRF_TOKEN_INVALID'
+        ? 'Phiên bảo mật chưa hợp lệ. Bạn tải lại trang rồi gửi lại câu hỏi nhé.'
+        : status === 403
+        ? 'Yêu cầu bị máy chủ từ chối. Bạn tải lại trang rồi thử lại nhé.'
+        : 'Máy chủ trợ lý chưa phản hồi. Bạn thử lại sau hoặc bấm câu hỏi mẫu bên dưới để xem hướng dẫn có sẵn.';
       setTinNhan(prev => [
         ...prev,
         {
           id: `err-${Date.now()}`,
           role: 'model',
-          text: 'Mình chưa kết nối được với máy chủ AI lúc này. Bạn có thể bấm các nút câu hỏi mẫu bên dưới (Cách đặt sân, Mã giảm giá, Hủy & hoàn tiền, Địa chỉ 3 cơ sở...) để nhận câu trả lời ngay lập tức nhé!',
-          source: 'FAQ'
+          text: errorText,
+          source: 'ERROR'
         }
       ]);
     } finally {
@@ -606,19 +626,69 @@ export default function NutGoiDichVuFAB({ user }) {
                 <div ref={cuoiChatRef} />
               </div>
 
-              {/* Goi y hoi nhanh (wrap gon, khong thanh cuon ngang) */}
-              <div className="px-2.5 py-1.5 bg-white border-t border-slate-100 flex flex-wrap items-center gap-1 shrink-0">
-                {goiYCauHoi.slice(0, 3).map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    disabled={dangTraLoi}
-                    onClick={() => guiTinNhanAi(q)}
-                    className="px-2 py-1 rounded-full bg-slate-50 hover:bg-brand-50 text-slate-700 hover:text-brand-700 border border-slate-200/80 hover:border-brand-200 text-[10px] font-bold transition cursor-pointer"
-                  >
-                    {q}
-                  </button>
-                ))}
+              {/* Goi y hoi nhanh (1 hang ngang keo sang gon gang) */}
+              <div className="px-1.5 py-1.5 bg-white border-t border-slate-100 flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  aria-label="Cuộn câu hỏi mẫu sang trái"
+                  onClick={() => thanhGoiYRef.current?.scrollBy({ left: -140, behavior: 'smooth' })}
+                  className="w-5 h-5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center shrink-0 transition cursor-pointer"
+                >
+                  <ChevronLeft className="w-3 h-3" />
+                </button>
+                <div
+                  ref={thanhGoiYRef}
+                  aria-label="Câu hỏi mẫu"
+                  onWheel={(e) => {
+                    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                      e.currentTarget.scrollLeft += e.deltaY;
+                    }
+                  }}
+                  onMouseDown={(e) => {
+                    const el = thanhGoiYRef.current;
+                    if (!el) return;
+                    keoGoiYRef.current = { active: true, moved: false, startX: e.pageX, scrollLeft: el.scrollLeft };
+                  }}
+                  onMouseMove={(e) => {
+                    const st = keoGoiYRef.current;
+                    const el = thanhGoiYRef.current;
+                    if (!st.active || !el) return;
+                    const dx = e.pageX - st.startX;
+                    if (Math.abs(dx) > 4) st.moved = true;
+                    el.scrollLeft = st.scrollLeft - dx;
+                  }}
+                  onMouseUp={() => {
+                    keoGoiYRef.current.active = false;
+                    setTimeout(() => { keoGoiYRef.current.moved = false; }, 0);
+                  }}
+                  onMouseLeave={() => {
+                    keoGoiYRef.current.active = false;
+                  }}
+                  className="flex-1 flex flex-nowrap items-center gap-1.5 overflow-x-auto select-none cursor-grab active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                >
+                  {goiYCauHoi.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      disabled={dangTraLoi}
+                      onClick={() => {
+                        if (keoGoiYRef.current.moved) return;
+                        guiTinNhanAi(q);
+                      }}
+                      className="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full bg-slate-50 hover:bg-brand-50 text-slate-700 hover:text-brand-700 border border-slate-200/80 hover:border-brand-200 text-[10px] font-bold transition cursor-pointer"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  aria-label="Cuộn câu hỏi mẫu sang phải"
+                  onClick={() => thanhGoiYRef.current?.scrollBy({ left: 140, behavior: 'smooth' })}
+                  className="w-5 h-5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center shrink-0 transition cursor-pointer"
+                >
+                  <ChevronRight className="w-3 h-3" />
+                </button>
               </div>
 
               {/* Thanh nhap tin nhan */}
@@ -631,6 +701,7 @@ export default function NutGoiDichVuFAB({ user }) {
               >
                 <input
                   type="text"
+                  maxLength={800}
                   value={oNhapChat}
                   onChange={(e) => setONhapChat(e.target.value)}
                   placeholder="Hỏi AI hoặc báo lỗi..."

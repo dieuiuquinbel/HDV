@@ -28,6 +28,7 @@ dist/
 
 # Logs & Temporary runtime files
 logs/
+invoices/
 *.log
 npm-debug.log*
 yarn-debug.log*

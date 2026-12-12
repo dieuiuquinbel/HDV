@@ -38,6 +38,20 @@ export const THONG_TIN_CO_SO = {
   }
 };
 
+export const DANH_SACH_CO_SO_CHUAN = [
+  { id: 1, name: 'Cơ Sở 1 (Cầu Giấy)', address: THONG_TIN_CO_SO[1].diaChi, mapUrl: THONG_TIN_CO_SO[1].mapsUrl },
+  { id: 2, name: 'Cơ Sở 2 (Đống Đa)', address: THONG_TIN_CO_SO[2].diaChi, mapUrl: THONG_TIN_CO_SO[2].mapsUrl },
+  { id: 3, name: 'Cơ Sở 3 (Hà Đông)', address: THONG_TIN_CO_SO[3].diaChi, mapUrl: THONG_TIN_CO_SO[3].mapsUrl }
+];
+
+export function nhanDienCoSoTuEmail(email) {
+  const e = String(email || '').trim().toLowerCase();
+  if (e === 'staff1' || e.includes('cs1')) return 1;
+  if (e === 'staff2' || e.includes('cs2')) return 2;
+  if (e === 'staff3' || e.includes('cs3')) return 3;
+  return null;
+}
+
 export function layThongTinGoogleMapsCoSo(venueId, venueName = '') {
   const numId = Number(venueId);
   if (THONG_TIN_CO_SO[numId]) {

@@ -69,24 +69,31 @@ services:
       - BOOKING_SERVICE_URL=http://booking-service:8083
       - PAYMENT_SERVICE_URL=http://payment-service:8084
       - NOTIFICATION_SERVICE_URL=http://notification-service:8085
-      - FRONTEND_URL=http://localhost:5173
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
       - SPRING_DATA_REDIS_HOST=redis
       - SPRING_DATA_REDIS_PORT=6379
       - JWT_SECRET=${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:-sport-internal-secret-key-2026-very-secure}
+      - GATEWAY_TOKEN=${GATEWAY_TOKEN:-sport-gateway-verified-token-2026}
     depends_on:
       redis:
         condition: service_healthy
       user-service:
-        condition: service_started
+        condition: service_healthy
       court-service:
-        condition: service_started
+        condition: service_healthy
       booking-service:
-        condition: service_started
+        condition: service_healthy
       payment-service:
-        condition: service_started
+        condition: service_healthy
       notification-service:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     networks:
       - sport-network
 
@@ -105,6 +112,7 @@ services:
       - SPRING_DATASOURCE_PASSWORD=${MYSQL_PASSWORD:-123456}
       - JWT_SECRET=${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:-sport-internal-secret-key-2026-very-secure}
+      - GATEWAY_TOKEN=${GATEWAY_TOKEN:-sport-gateway-verified-token-2026}
       - SMTP_HOST=${SMTP_HOST:-smtp.gmail.com}
       - SMTP_PORT=${SMTP_PORT:-587}
       - SMTP_USER=${SMTP_USER:-}
@@ -116,6 +124,12 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     volumes:
       - ./tai-khoan-mac-dinh.json:/app/tai-khoan-mac-dinh.json:ro
     networks:
@@ -136,9 +150,16 @@ services:
       - SPRING_DATASOURCE_PASSWORD=${MYSQL_PASSWORD:-123456}
       - JWT_SECRET=${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:-sport-internal-secret-key-2026-very-secure}
+      - GATEWAY_TOKEN=${GATEWAY_TOKEN:-sport-gateway-verified-token-2026}
     depends_on:
       mysql:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     networks:
       - sport-network
 
@@ -164,11 +185,21 @@ services:
       - SPRING_RABBITMQ_PASSWORD=${RABBITMQ_PASS:-guest}
       - JWT_SECRET=${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:-sport-internal-secret-key-2026-very-secure}
+      - GATEWAY_TOKEN=${GATEWAY_TOKEN:-sport-gateway-verified-token-2026}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.1-flash-lite}
+      - GEMINI_FALLBACK_MODEL=${GEMINI_FALLBACK_MODEL:-gemini-3.6-flash}
     depends_on:
       mysql:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     networks:
       - sport-network
 
@@ -193,11 +224,23 @@ services:
       - SPRING_RABBITMQ_PASSWORD=${RABBITMQ_PASS:-guest}
       - JWT_SECRET=${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:-sport-internal-secret-key-2026-very-secure}
+      - GATEWAY_TOKEN=${GATEWAY_TOKEN:-sport-gateway-verified-token-2026}
+      - PAYMENT_DEMO_MODE=${PAYMENT_DEMO_MODE:-false}
+      - PAYMENT_MAX_DEMO_TOPUP=${PAYMENT_MAX_DEMO_TOPUP:-5000000}
+      - INVOICE_STORAGE_DIR=/app/invoices
+    volumes:
+      - ./invoices:/app/invoices
     depends_on:
       mysql:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8084/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     networks:
       - sport-network
 
@@ -215,6 +258,7 @@ services:
       - SPRING_DATASOURCE_USERNAME=${MYSQL_USER:-sport_user}
       - SPRING_DATASOURCE_PASSWORD=${MYSQL_PASSWORD:-123456}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:-sport-internal-secret-key-2026-very-secure}
+      - GATEWAY_TOKEN=${GATEWAY_TOKEN:-sport-gateway-verified-token-2026}
       - USER_SERVICE_URL=http://user-service:8081
       - SMTP_HOST=${SMTP_HOST:-smtp.gmail.com}
       - SMTP_PORT=${SMTP_PORT:-587}
@@ -229,6 +273,12 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8085/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     networks:
       - sport-network
 
@@ -241,7 +291,8 @@ services:
     ports:
       - "5173:80"
     depends_on:
-      - api-gateway
+      api-gateway:
+        condition: service_healthy
     networks:
       - sport-network
 

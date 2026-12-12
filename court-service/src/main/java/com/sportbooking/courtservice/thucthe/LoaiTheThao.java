@@ -1,7 +1,7 @@
 /**
  * File: LoaiTheThao.java
  * Muc dich: Thuc the anh xa bang sport_types de phan loai mon the thao.
- * Chuc nang: Luu ma the thao (BADMINTON, FOOTBALL, PICKLEBALL, TENNIS...) va ten tieng Viet.
+ * Chuc nang: Luu ma the thao (FOOTBALL, BADMINTON, BASKETBALL, TENNIS) va ten tieng Viet.
  */
 package com.sportbooking.courtservice.thucthe;
 

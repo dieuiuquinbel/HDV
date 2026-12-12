@@ -26,6 +26,9 @@ spring:
 internal:
   api-key: ${INTERNAL_API_KEY:sport-internal-secret-key-2026-very-secure}
 
+gateway:
+  token: ${GATEWAY_TOKEN:sport-gateway-verified-token-2026}
+
 springdoc:
   api-docs:
     path: /v3/api-docs

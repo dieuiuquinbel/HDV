@@ -13,5 +13,7 @@ RUN apk add --no-cache maven && mvn clean package -pl user-service -am -DskipTes
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 COPY --from=build /build/user-service/target/*.jar app.jar
+COPY tai-khoan-mac-dinh.json ./tai-khoan-mac-dinh.json
+ENV JAVA_OPTS="-Xmx256m"
 EXPOSE 8081
-ENTRYPOINT ["java", "-Duser.timezone=UTC", "-jar", "app.jar"]
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -Duser.timezone=UTC -jar app.jar"]

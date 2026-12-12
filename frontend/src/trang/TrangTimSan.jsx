@@ -7,7 +7,7 @@
  * 3. 100% hình ảnh cục bộ chuẩn xác theo môn (không dính ảnh gym/tennis lạc môn).
  * 4. Bộ lọc đa tầng: Môn thể thao -> Cơ sở -> Loại sân & Hình thức thi đấu (1v1, 2v2).
  */
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { 
   Search, 
@@ -20,8 +20,12 @@ import {
   Filter,
   CheckCircle2,
   ArrowRight,
-  ShieldCheck
+  ShieldCheck,
+  Heart
 } from 'lucide-react';
+import { DANH_SACH_30_SAN_VAT_LY } from '../hangso/danhSach30San';
+import { layDanhSachYeuThich, toggleSanYeuThich, langNgheYeuThich } from '../tienich/sanYeuThich';
+import { hienToast } from '../tienich/thongBao';
 
 // 4 MÔN THỂ THAO TRỌNG TÂM
 const DANH_SACH_MON_THE_THAO = [
@@ -63,508 +67,6 @@ const THONG_TIN_CO_SO = {
   }
 };
 
-// DANH SÁCH 30 SÂN THỂ THAO VẬT LÝ THỰC TẾ CỦA ESPORTKING
-// (10 sân/cơ sở x 3 cơ sở = 30 sân thực)
-const DANH_SACH_30_SAN_VAT_LY = [
-  // ==================== CƠ SỞ 1: CẦU GIẤY (10 SÂN) ====================
-  // 1. Bóng đá CS1 (3 sân)
-  {
-    idKey: 'BD-CS1-01',
-    courtCode: 'BD-CS1-01',
-    venueId: 1,
-    sportCode: 'FOOTBALL',
-    quyMoCode: '5',
-    name: 'Sân Bóng Đá Mini 5 Người Số 1 • CS1',
-    category: 'Sân 5 Người (5v5)',
-    surface: 'Cỏ nhân tạo 5cm chống lật',
-    capacity: '10 người',
-    highlight: 'Có Mái Che • Cỏ Mịn Đàn Hồi',
-    features: ['Mái vòm che nắng mưa', 'Hệ thống đèn LED 500 Lux', 'Phòng thay đồ nóng lạnh', 'Bóng thi đấu số 4'],
-    basePrice: 200000,
-    image: '/images/courts/football/football_5_cs1.jpg',
-    formats: ['5v5 Đối kháng']
-  },
-  {
-    idKey: 'BD-CS1-02',
-    courtCode: 'BD-CS1-02',
-    venueId: 1,
-    sportCode: 'FOOTBALL',
-    quyMoCode: '7',
-    name: 'Sân Bóng Đá 7 Người Cỏ FIFA Pro • CS1',
-    category: 'Sân 7 Người (7v7)',
-    surface: 'Cỏ FIFA Pro sợi kim cương',
-    capacity: '14 người',
-    highlight: 'Khán Đài Có Mái • Cabin Dự Bị',
-    features: ['Sợi cỏ kim cương đàn hồi', 'Cabin huấn luyện viên', 'Bảng điểm điện tử', 'Camera AI highlight'],
-    basePrice: 350000,
-    image: '/images/courts/football/football_7_cs1.jpg',
-    formats: ['7v7 Đối kháng']
-  },
-  {
-    idKey: 'BD-CS1-03',
-    courtCode: 'BD-CS1-03',
-    venueId: 1,
-    sportCode: 'FOOTBALL',
-    quyMoCode: '11',
-    name: 'Sân Bóng Đá 11 Người Chuẩn Thi Đấu • CS1',
-    category: 'Sân 11 Người (11v11)',
-    surface: 'Cỏ tự nhiên cắt tỉa định kỳ',
-    capacity: '22 người',
-    highlight: 'Kích Thước 68m x 105m Chuẩn FIFA',
-    features: ['Hệ thống thoát nước ngầm', '8 trụ đèn cao áp 1000 Lux', 'Phòng họp chiến thuật', 'Tổ trọng tài chuẩn'],
-    basePrice: 650000,
-    image: '/images/courts/football/football_11_cs1.jpg',
-    formats: ['11v11 Toàn sân']
-  },
-  // 2. Cầu lông CS1 (2 sân - Hỗ trợ cả Đơn 1v1 & Đôi 2v2)
-  {
-    idKey: 'CL-CS1-01',
-    courtCode: 'CL-CS1-01',
-    venueId: 1,
-    sportCode: 'BADMINTON',
-    quyMoCode: 'pvc',
-    name: 'Sân Cầu Lông Thảm PVC Standard • CS1',
-    category: 'Thảm PVC Tiêu Chuẩn BWF',
-    surface: 'Thảm PVC vân cát chống trượt BWF',
-    capacity: '4 người',
-    highlight: 'Hỗ Trợ Đánh Đơn 1v1 & Đánh Đôi 2v2',
-    features: ['Thảm dày 5.0mm giảm chấn', 'Đèn LED chống chói mắt', 'Quạt hút thông gió', 'Ghế nghỉ trọng tài'],
-    basePrice: 100000,
-    image: '/images/courts/badminton/badminton_pvc_cs1.jpg',
-    formats: ['Đơn (1v1)', 'Đôi (2v2)']
-  },
-  {
-    idKey: 'CL-CS1-02',
-    courtCode: 'CL-CS1-02',
-    venueId: 1,
-    sportCode: 'BADMINTON',
-    quyMoCode: 'pro',
-    name: 'Sân Cầu Lông Thảm Yonex Pro • CS1',
-    category: 'Thảm Yonex Pro Thi Đấu',
-    surface: 'Thảm Yonex Super Series cao cấp',
-    capacity: '4 người',
-    highlight: 'Chuẩn Giải Đấu • Hỗ Trợ Đơn & Đôi',
-    features: ['Độ đàn hồi bảo vệ khớp gối', 'Hệ thống đèn âm trần hiện đại', 'Dịch vụ căng cước vợt', 'Tủ đồ thông minh'],
-    basePrice: 120000,
-    image: '/images/courts/badminton/badminton_pro_cs1.jpg',
-    formats: ['Đơn (1v1)', 'Đôi (2v2)']
-  },
-  // 3. Bóng rổ CS1 (2 sân)
-  {
-    idKey: 'BR-CS1-01',
-    courtCode: 'BR-CS1-01',
-    venueId: 1,
-    sportCode: 'BASKETBALL',
-    quyMoCode: '5x5',
-    name: 'Sân Bóng Rổ Tiêu Chuẩn 5v5 Sàn Gỗ • CS1',
-    category: 'Toàn Sân 5v5 Trong Nhà',
-    surface: 'Sàn gỗ Maple phong Canada chuẩn FIBA',
-    capacity: '10 người',
-    highlight: 'Sàn Gỗ Chuyên Nghiệp • Điều Hòa',
-    features: ['Trụ rổ thủy lực chuẩn Olympic', 'Đồng hồ đếm 24s điện tử', 'Điều hòa làm mát trung tâm', 'Bảng điểm LED'],
-    basePrice: 300000,
-    image: '/images/courts/basketball/basketball_5x5_cs1.jpg',
-    formats: ['5v5 Toàn sân']
-  },
-  {
-    idKey: 'BR-CS1-02',
-    courtCode: 'BR-CS1-02',
-    venueId: 1,
-    sportCode: 'BASKETBALL',
-    quyMoCode: '3x3',
-    name: 'Sân Bóng Rổ Nửa Sân 3x3 Streetball • CS1',
-    category: 'Nửa Sân 3x3 Ngoài Trời',
-    surface: 'Mặt sân Silicon PU đàn hồi',
-    capacity: '6 người',
-    highlight: 'Chống Trơn Trượt • Ném Rổ Tự Do',
-    features: ['Bảng rổ kính cường lực 12mm', 'Lưới thi đấu kim loại bền bỉ', 'Khu nghỉ ngơi quạt mát', 'Nước uống miễn phí'],
-    basePrice: 150000,
-    image: '/images/courts/basketball/basketball_3x3_cs1.jpg',
-    formats: ['3x3 Đối kháng', 'Tập luyện cá nhân']
-  },
-  // 4. Tennis CS1 (3 sân - Hỗ trợ cả Đơn 1v1 & Đôi 2v2)
-  {
-    idKey: 'TN-CS1-01',
-    courtCode: 'TN-CS1-01',
-    venueId: 1,
-    sportCode: 'TENNIS',
-    quyMoCode: 'hard',
-    name: 'Sân Tennis Mặt Sân Cứng Decoturf • CS1',
-    category: 'Sân Cứng Hard Court',
-    surface: 'Sơn Acrylic Decoturf 8 lớp',
-    capacity: '4 người',
-    highlight: 'Mặt Sân US Open • Đơn & Đôi',
-    features: ['Độ nảy bóng cực chuẩn', 'Đèn pha LED 800 Lux đêm', 'Lưới căng chuẩn ITF', 'Dịch vụ nhặt bóng'],
-    basePrice: 200000,
-    image: '/images/courts/tennis/tennis_hard_cs1.jpg',
-    formats: ['Đơn (1v1)', 'Đôi (2v2)']
-  },
-  {
-    idKey: 'TN-CS1-02',
-    courtCode: 'TN-CS1-02',
-    venueId: 1,
-    sportCode: 'TENNIS',
-    quyMoCode: 'clay',
-    name: 'Sân Tennis Đất Nện Tiêu Chuẩn • CS1',
-    category: 'Sân Đất Nện Clay Court',
-    surface: 'Đất nện đỏ nghiền Roland Garros',
-    capacity: '4 người',
-    highlight: 'Trượt Mượt Mà • Êm Chân Giảm Chấn',
-    features: ['Bảo dưỡng lu lèn hàng ngày', 'Chống mỏi khớp chân tuyệt đối', 'Ghế nghỉ trọng tài có mái', 'Vòi xịt rửa giày'],
-    basePrice: 220000,
-    image: '/images/courts/tennis/tennis_clay_cs1.jpg',
-    formats: ['Đơn (1v1)', 'Đôi (2v2)']
-  },
-  {
-    idKey: 'TN-CS1-03',
-    courtCode: 'TN-CS1-03',
-    venueId: 1,
-    sportCode: 'TENNIS',
-    quyMoCode: 'grass',
-    name: 'Sân Tennis Mặt Cỏ Wimbledon • CS1',
-    category: 'Sân Cỏ Grass Court',
-    surface: 'Cỏ tự nhiên bọc đệm Wimbledon',
-    capacity: '4 người',
-    highlight: 'Đẳng Cấp Quý Tộc • Đơn & Đôi',
-    features: ['Bóng trượt nhanh tốc độ', 'Hương cỏ tự nhiên tươi mát', 'Phòng tắm nóng lạnh VIP', 'Khăn lạnh phục vụ'],
-    basePrice: 240000,
-    image: '/images/courts/tennis/tennis_grass_cs1.jpg',
-    formats: ['Đơn (1v1)', 'Đôi (2v2)']
-  },
-
-  // ==================== CƠ SỞ 2: ĐỐNG ĐA (10 SÂN) ====================
-  // 1. Bóng đá CS2 (3 sân)
-  {
-    idKey: 'BD-CS2-01',
-    courtCode: 'BD-CS2-01',
-    venueId: 2,
-    sportCode: 'FOOTBALL',
-    quyMoCode: '5',
-    name: 'Sân Bóng Đá Mini 5 Người Cỏ FIFA • CS2',
-    category: 'Sân 5 Người (5v5)',
-    surface: 'Cỏ nhân tạo FIFA chuẩn Châu Âu',
-    capacity: '10 người',
-    highlight: 'Trung Tâm Đống Đa • Sân Đẹp',
-    features: ['Cỏ êm ái hạt cao su đều', 'Khu chờ máy lạnh thoáng', 'Tắm nóng lạnh tiện nghi', 'Áo bib phân đội miễn phí'],
-    basePrice: 220000,
-    image: '/images/courts/football/football_5_cs2.jpg',
-    formats: ['5v5 Đối kháng']
-  },
-  {
-    idKey: 'BD-CS2-02',
-    courtCode: 'BD-CS2-02',
-    venueId: 2,
-    sportCode: 'FOOTBALL',
-    quyMoCode: '7',
-    name: 'Sân Bóng Đá 7 Người Khán Đài Mini • CS2',
-    category: 'Sân 7 Người (7v7)',
-    surface: 'Cỏ nhân tạo chống ma sát cao',
-    capacity: '14 người',
-    highlight: 'Khán Đài Có Ghế Đệm • Đèn LED',
-    features: ['Ghế ngồi khán giả thoải mái', 'Hệ thống đèn chống loá mắt', 'Tủ đồ bảo mật vân tay', 'Trọng tài theo yêu cầu'],
-    basePrice: 360000,
-    image: '/images/courts/football/football_7_cs2.jpg',
-    formats: ['7v7 Đối kháng']
-  },
-  {
-    idKey: 'BD-CS2-03',
-    courtCode: 'BD-CS2-03',
-    venueId: 2,
-    sportCode: 'FOOTBALL',
-    quyMoCode: '11',
-    name: 'Sân Bóng Đá 11 Người Đèn LED Đêm • CS2',
-    category: 'Sân 11 Người (11v11)',
-    surface: 'Cỏ tự nhiên tiêu chuẩn quốc gia',
-    capacity: '22 người',
-    highlight: 'Chiếu Sáng Công Suất Lớn • Rộng Rãi',
-    features: ['Khu vực tác nghiệp truyền hình', 'Phòng thay đồ có vòi tắm sen', 'Đường piste khởi động riêng', 'Căng tin thể thao'],
-    basePrice: 700000,
-    image: '/images/courts/football/football_11_cs2.jpg',
-    formats: ['11v11 Toàn sân']
-  },
-  // 2. Cầu lông CS2 (2 sân)
-  {
-    idKey: 'CL-CS2-01',
-    courtCode: 'CL-CS2-01',
-    venueId: 2,
-    sportCode: 'BADMINTON',
-    quyMoCode: 'pvc',
-    name: 'Sân Cầu Lông Thảm PVC Đống Đa • CS2',
-    category: 'Thảm PVC Tiêu Chuẩn',
-    surface: 'Thảm xanh lá tiêu chuẩn BWF',
-    capacity: '4 người',
-    highlight: 'Thảm Xanh Êm • Đơn & Đôi',
-    features: ['Lưới căng chuẩn quốc tế', 'Khu nghỉ chân máy lạnh', 'Nước điện giải lạnh phục vụ', 'Tủ để giày riêng'],
-    basePrice: 105000,
-    image: '/images/courts/badminton/badminton_pvc_cs2.jpg',
-    formats: ['Đơn (1v1)', 'Đôi (2v2)']
-  },
-  {
-    idKey: 'CL-CS2-02',
-    courtCode: 'CL-CS2-02',
-    venueId: 2,
-    sportCode: 'BADMINTON',
-    quyMoCode: 'pro',
-    name: 'Sân Cầu Lông Thảm Yonex Thi Đấu • CS2',
-    category: 'Thảm Yonex Cao Cấp',
-    surface: 'Thảm đỏ chuyên nghiệp Yonex Pro',
-    capacity: '4 người',
-    highlight: 'Chống Trượt Tuyệt Đối • Đơn & Đôi',
-    features: ['Thảm thi đấu giải chuyên nghiệp', 'Hệ thống gió kín không lệch cầu', 'Quầy phụ kiện cầu lông', 'Khăn lạnh free'],
-    basePrice: 125000,
-    image: '/images/courts/badminton/badminton_pro_cs2.jpg',
-    formats: ['Đơn (1v1)', 'Đôi (2v2)']
-  },
-  // 3. Bóng rổ CS2 (2 sân)
-  {
-    idKey: 'BR-CS2-01',
-    courtCode: 'BR-CS2-01',
-    venueId: 2,
-    sportCode: 'BASKETBALL',
-    quyMoCode: '5x5',
-    name: 'Sân Bóng Rổ 5v5 Sàn Gỗ Tự Nhiên • CS2',
-    category: 'Toàn Sân 5v5 Sàn Gỗ',
-    surface: 'Sàn gỗ tự nhiên nguyên khối cao cấp',
-    capacity: '10 người',
-    highlight: 'Giảm Chấn Cực Đại • Chuẩn FIBA',
-    features: ['Trụ rổ đạt chuẩn Olympic', 'Hệ thống âm thanh cổ vũ', 'Trọng tài điều hành có kinh nghiệm', 'Tắm nóng lạnh'],
-    basePrice: 320000,
-    image: '/images/courts/basketball/basketball_5x5_cs2.jpg',
-    formats: ['5v5 Toàn sân']
-  },
-  {
-    idKey: 'BR-CS2-02',
-    courtCode: 'BR-CS2-02',
-    venueId: 2,
-    sportCode: 'BASKETBALL',
-    quyMoCode: '3x3',
-    name: 'Sân Bóng Rổ Nửa Sân 3x3 Streetball • CS2',
-    category: 'Nửa Sân 3x3 Ngoài Trời',
-    surface: 'Sơn Silicon PU bám dính tốt',
-    capacity: '6 người',
-    highlight: 'Không Gian Đường Phố Trẻ Trung',
-    features: ['Bảng rổ tiêu chuẩn thi đấu 3x3', 'Đèn pha chiếu sáng ban đêm', 'Bãi xe máy rộng rãi', 'Bóng Wilson chính hãng'],
-    basePrice: 160000,
-    image: '/images/courts/basketball/basketball_3x3_cs2.jpg',
-    formats: ['3x3 Đối kháng']
-  },
-  // 4. Tennis CS2 (3 sân)
-  {
-    idKey: 'TN-CS2-01',
-    courtCode: 'TN-CS2-01',
-    venueId: 2,
-    sportCode: 'TENNIS',
-    quyMoCode: 'hard',
-    name: 'Sân Tennis Sân Cứng Chuyên Nghiệp • CS2',
-    category: 'Sân Cứng Hard Court',
-    surface: 'Mặt sân Decoturf đạt chuẩn ATP Tour',
-    capacity: '4 người',
-    highlight: 'Tốc Độ Bóng Ổn Định • Đơn & Đôi',
-    features: ['Không bị loá mắt khi đánh trưa', 'Đèn LED 1000 Lux thi đấu đêm', 'Nhặt bóng chuyên nghiệp', 'Phòng xông hơi khô'],
-    basePrice: 190000,
-    image: '/images/courts/tennis/tennis_hard_cs2.jpg',
-    formats: ['Đơn (1v1)', 'Đôi (2v2)']
-  },
-  {
-    idKey: 'TN-CS2-02',
-    courtCode: 'TN-CS2-02',
-    venueId: 2,
-    sportCode: 'TENNIS',
-    quyMoCode: 'clay',
-    name: 'Sân Tennis Đất Nện Roland Garros • CS2',
-    category: 'Sân Đất Nện Clay Court',
-    surface: 'Đất nện đỏ nhập khẩu trực tiếp',
-    capacity: '4 người',
-    highlight: 'Cảm Giác Trượt Cổ Điển • Đơn & Đôi',
-    features: ['Tập luyện chuyên nghiệp bền bỉ', 'Nhân viên bảo dưỡng sau mỗi ca', 'Nước suối và khăn bông', 'Khu thư giãn VIP'],
-    basePrice: 230000,
-    image: '/images/courts/tennis/tennis_clay_cs2.jpg',
-    formats: ['Đơn (1v1)', 'Đôi (2v2)']
-  },
-  {
-    idKey: 'TN-CS2-03',
-    courtCode: 'TN-CS2-03',
-    venueId: 2,
-    sportCode: 'TENNIS',
-    quyMoCode: 'grass',
-    name: 'Sân Tennis Mặt Sân Cỏ Thi Đấu • CS2',
-    category: 'Sân Cỏ Grass Court',
-    surface: 'Mặt sân cỏ tự nhiên cao cấp',
-    capacity: '4 người',
-    highlight: 'Đường Bóng Độc Đáo • Đơn & Đôi',
-    features: ['Bóng trượt thấp phản xạ nhanh', 'Không gian cây xanh thoáng mát', 'Phòng thay đồ cao cấp', 'Trà thảo mộc miễn phí'],
-    basePrice: 250000,
-    image: '/images/courts/tennis/tennis_grass_cs2.jpg',
-    formats: ['Đơn (1v1)', 'Đôi (2v2)']
-  },
-
-  // ==================== CƠ SỞ 3: HÀ ĐÔNG (10 SÂN) ====================
-  // 1. Bóng đá CS3 (3 sân)
-  {
-    idKey: 'BD-CS3-01',
-    courtCode: 'BD-CS3-01',
-    venueId: 3,
-    sportCode: 'FOOTBALL',
-    quyMoCode: '5',
-    name: 'Sân Bóng Đá Mini 5 Người Hà Đông • CS3',
-    category: 'Sân 5 Người (5v5)',
-    surface: 'Cỏ nhân tạo sợi đúc mềm mại',
-    capacity: '10 người',
-    highlight: 'Bãi Xe Ô Tô Lớn • Không Khí Thoáng',
-    features: ['Mặt cỏ êm chống xước da', 'Bãi đỗ xe ô tô 200 chỗ miễn phí', 'Camera AI highlight bàn thắng', 'Nước uống tự do'],
-    basePrice: 190000,
-    image: '/images/courts/football/football_5_cs3.jpg',
-    formats: ['5v5 Đối kháng']
-  },
-  {
-    idKey: 'BD-CS3-02',
-    courtCode: 'BD-CS3-02',
-    venueId: 3,
-    sportCode: 'FOOTBALL',
-    quyMoCode: '7',
-    name: 'Sân Bóng Đá 7 Người Mái Vòm Che • CS3',
-    category: 'Sân 7 Người (7v7)',
-    surface: 'Cỏ nhân tạo FIFA chuẩn cao cấp',
-    capacity: '14 người',
-    highlight: 'Mái Vòm Khung Thép Che Toàn Phần',
-    features: ['Thi đấu thoải mái không ngại mưa', 'Hệ thống quạt làm mát công nghiệp', 'Ghế đệm dự bị có mái che', 'Tủ y tế đầy đủ'],
-    basePrice: 330000,
-    image: '/images/courts/football/football_7_cs3.jpg',
-    formats: ['7v7 Đối kháng']
-  },
-  {
-    idKey: 'BD-CS3-03',
-    courtCode: 'BD-CS3-03',
-    venueId: 3,
-    sportCode: 'FOOTBALL',
-    quyMoCode: '11',
-    name: 'Sân Bóng Đá 11 Người Cỏ Tự Nhiên • CS3',
-    category: 'Sân 11 Người (11v11)',
-    surface: 'Cỏ tự nhiên xanh mướt cắt tỉa',
-    capacity: '22 người',
-    highlight: 'Không Gian Rộng Rãi Sinh Thái',
-    features: ['Hệ thống thoát nước mưa cực tốt', 'Khán đài bao quanh 1000 chỗ', 'Phòng họp đội bóng hiện đại', 'Tắm nóng lạnh sen cây'],
-    basePrice: 600000,
-    image: '/images/courts/football/football_11_cs3.jpg',
-    formats: ['11v11 Toàn sân']
-  },
-  // 2. Cầu lông CS3 (2 sân)
-  {
-    idKey: 'CL-CS3-01',
-    courtCode: 'CL-CS3-01',
-    venueId: 3,
-    sportCode: 'BADMINTON',
-    quyMoCode: 'pvc',
-    name: 'Sân Cầu Lông Thảm PVC Hà Đông • CS3',
-    category: 'Thảm PVC Tiêu Chuẩn',
-    surface: 'Thảm PVC vân cát chống lóa',
-    capacity: '4 người',
-    highlight: 'Trần Cao 9m Không Cản Cầu • Đơn & Đôi',
-    features: ['Không gian rộng rãi cách âm tốt', 'Hệ thống thông gió tự nhiên mát mẻ', 'Đèn LED âm trần chống chói', 'Bãi xe rộng'],
-    basePrice: 95000,
-    image: '/images/courts/badminton/badminton_pvc_cs3.jpg',
-    formats: ['Đơn (1v1)', 'Đôi (2v2)']
-  },
-  {
-    idKey: 'CL-CS3-02',
-    courtCode: 'CL-CS3-02',
-    venueId: 3,
-    sportCode: 'BADMINTON',
-    quyMoCode: 'pro',
-    name: 'Sân Cầu Lông Thảm Yonex Trần Cao • CS3',
-    category: 'Thảm Yonex Pro Cao Cấp',
-    surface: 'Thảm Yonex Super Series',
-    capacity: '4 người',
-    highlight: 'Đạt Chuẩn Thi Đấu Mở Rộng • Đơn & Đôi',
-    features: ['Thảm dày bảo vệ đầu gối và mắt cá', 'Lưới thi đấu Yonex chính hãng', 'Khu nghỉ ngơi quạt máy', 'Phòng thay đồ riêng'],
-    basePrice: 115000,
-    image: '/images/courts/badminton/badminton_pro_cs3.jpg',
-    formats: ['Đơn (1v1)', 'Đôi (2v2)']
-  },
-  // 3. Bóng rổ CS3 (2 sân)
-  {
-    idKey: 'BR-CS3-01',
-    courtCode: 'BR-CS3-01',
-    venueId: 3,
-    sportCode: 'BASKETBALL',
-    quyMoCode: '5x5',
-    name: 'Sân Bóng Rổ Tiêu Chuẩn Hà Đông • CS3',
-    category: 'Toàn Sân 5v5 Sàn Gỗ',
-    surface: 'Sàn gỗ phong tự nhiên tiêu chuẩn',
-    capacity: '10 người',
-    highlight: 'Nhà Thi Đấu Rộng Rãi Đạt Chuẩn',
-    features: ['Bảng rổ kính cường lực cao cấp', 'Hệ thống chiếu sáng LED đa góc', 'Bãi đỗ xe ô tô miễn phí', 'Tủ đồ thông minh'],
-    basePrice: 290000,
-    image: '/images/courts/basketball/basketball_5x5_cs3.jpg',
-    formats: ['5v5 Toàn sân']
-  },
-  {
-    idKey: 'BR-CS3-02',
-    courtCode: 'BR-CS3-02',
-    venueId: 3,
-    sportCode: 'BASKETBALL',
-    quyMoCode: '3x3',
-    name: 'Sân Bóng Rổ 3x3 Tập Ném Rổ • CS3',
-    category: 'Nửa Sân 3x3 Ngoài Trời',
-    surface: 'Mặt sân Silicon PU chống trơn trượt',
-    capacity: '6 người',
-    highlight: 'Có Mái Vòm Che Mát • Thân Thiện',
-    features: ['Mái che thời tiết thoáng mát cả ngày', 'Trụ rổ tiêu chuẩn quốc tế', 'Bãi xe rộng rãi ngay cạnh sân', 'Nước mát'],
-    basePrice: 140000,
-    image: '/images/courts/basketball/basketball_3x3_cs3.jpg',
-    formats: ['3x3 Đối kháng']
-  },
-  // 4. Tennis CS3 (3 sân)
-  {
-    idKey: 'TN-CS3-01',
-    courtCode: 'TN-CS3-01',
-    venueId: 3,
-    sportCode: 'TENNIS',
-    quyMoCode: 'hard',
-    name: 'Sân Tennis Mặt Sân Cứng Mái Che • CS3',
-    category: 'Sân Cứng Hard Court',
-    surface: 'Mặt sơn Acrylic Decoturf có mái che',
-    capacity: '4 người',
-    highlight: 'Sân Có Mái Vòm Che • Đơn & Đôi',
-    features: ['Không sợ trời mưa hay nắng gắt', 'Đèn LED cao áp 1000 Lux', 'Khu nghỉ ngơi quạt gió', 'Bãi xe ô tô miễn phí'],
-    basePrice: 190000,
-    image: '/images/courts/tennis/tennis_hard_cs3.jpg',
-    formats: ['Đơn (1v1)', 'Đôi (2v2)']
-  },
-  {
-    idKey: 'TN-CS3-02',
-    courtCode: 'TN-CS3-02',
-    venueId: 3,
-    sportCode: 'TENNIS',
-    quyMoCode: 'clay',
-    name: 'Sân Tennis Đất Nện Hà Đông • CS3',
-    category: 'Sân Đất Nện Clay Court',
-    surface: 'Mặt sân đất nện đỏ tiêu chuẩn Pháp',
-    capacity: '4 người',
-    highlight: 'Bảo Vệ Xương Khớp Tối Đa • Đơn & Đôi',
-    features: ['Độ nảy bóng chậm dễ điều khiển', 'Cây xanh xung quanh mát mẻ', 'Vòi xịt nước rửa giày', 'Trọng tài theo yêu cầu'],
-    basePrice: 210000,
-    image: '/images/courts/tennis/tennis_clay_cs3.jpg',
-    formats: ['Đơn (1v1)', 'Đôi (2v2)']
-  },
-  {
-    idKey: 'TN-CS3-03',
-    courtCode: 'TN-CS3-03',
-    venueId: 3,
-    sportCode: 'TENNIS',
-    quyMoCode: 'grass',
-    name: 'Sân Tennis Mặt Sân Cỏ Sinh Thái • CS3',
-    category: 'Sân Cỏ Grass Court',
-    surface: 'Mặt cỏ tự nhiên sinh thái',
-    capacity: '4 người',
-    highlight: 'Không Gian Trong Lành • Đơn & Đôi',
-    features: ['Cảm giác đánh bóng Wimbledon chân thực', 'Khu vực cafe thư giãn nhìn ra sân', 'Phòng tắm nóng lạnh', 'Khăn lạnh free'],
-    basePrice: 240000,
-    image: '/images/courts/tennis/tennis_grass_cs3.jpg',
-    formats: ['Đơn (1v1)', 'Đôi (2v2)']
-  }
-];
-
 export default function TrangTimSan() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -579,6 +81,22 @@ export default function TrangTimSan() {
 
   const [loaiSanFilter, setLoaiSanFilter] = useState('');
   const [tuKhoa, setTuKhoa] = useState('');
+  const [chiXemYeuThich, setChiXemYeuThich] = useState(false);
+  const [danhSachYeuThich, setDanhSachYeuThich] = useState(() => layDanhSachYeuThich());
+
+  useEffect(() => {
+    return langNgheYeuThich((list) => setDanhSachYeuThich(list));
+  }, []);
+
+  const xuLyToggleTim = async (e, san) => {
+    e.stopPropagation();
+    const { added, list } = await toggleSanYeuThich(san.courtCode);
+    setDanhSachYeuThich(list);
+    hienToast(
+      added ? `Đã lưu ${san.name} vào Sân yêu thích` : `Đã bỏ ${san.name} khỏi Sân yêu thích`,
+      added ? 'success' : 'info'
+    );
+  };
 
   // Khi bấm chọn môn trên thanh tab
   const chonMonTheThao = (code) => {
@@ -652,6 +170,9 @@ export default function TrangTimSan() {
       // 3. Lọc theo Loại sân / Quy mô
       if (loaiSanFilter && san.quyMoCode !== loaiSanFilter) return false;
 
+      // 3.5. Lọc theo Sân yêu thích
+      if (chiXemYeuThich && !danhSachYeuThich.includes(san.courtCode)) return false;
+
       // 4. Lọc theo Từ khóa tìm kiếm
       if (tuKhoa.trim()) {
         const kw = tuKhoa.toLowerCase();
@@ -668,11 +189,13 @@ export default function TrangTimSan() {
 
       return true;
     });
-  }, [monHienTai, coSoHienTai, loaiSanFilter, tuKhoa]);
+  }, [monHienTai, coSoHienTai, loaiSanFilter, chiXemYeuThich, danhSachYeuThich, tuKhoa]);
 
-  // Điều hướng vào trang chi tiết sân với đúng venueId, sport, và courtCode
+  // Điều hướng vào trang chi tiết sân với đúng venueId, sport, courtCode và giữ mã voucher nếu có
   const xemChiTietSan = (san) => {
-    navigate(`/venue/${san.venueId}?sport=${san.sportCode}&courtCode=${san.courtCode}&size=${san.quyMoCode}`);
+    const voucherParam = searchParams.get('voucher');
+    const voucherQuery = voucherParam ? `&voucher=${encodeURIComponent(voucherParam)}` : '';
+    navigate(`/venue/${san.venueId}?sport=${san.sportCode}&courtCode=${san.courtCode}&size=${san.quyMoCode}${voucherQuery}`);
   };
 
   return (
@@ -791,6 +314,18 @@ export default function TrangTimSan() {
               >
                 <Trophy className="w-3 h-3" /> CS3 • Hà Đông
               </button>
+              <button
+                type="button"
+                onClick={() => setChiXemYeuThich((prev) => !prev)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                  chiXemYeuThich
+                    ? 'bg-rose-600 text-white shadow-sm'
+                    : 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200/70'
+                }`}
+              >
+                <Heart className={`w-3.5 h-3.5 ${chiXemYeuThich ? 'fill-white text-white' : 'fill-rose-500 text-rose-500'}`} />
+                <span>Yêu thích ({danhSachYeuThich.length})</span>
+              </button>
             </div>
 
             {/* Lọc Loại Sân / Quy Mô (nếu có) */}
@@ -852,7 +387,7 @@ export default function TrangTimSan() {
               Vui lòng xóa bộ lọc hoặc chọn cơ sở khác để xem danh sách sân.
             </p>
             <button
-              onClick={() => { setMonHienTai('FOOTBALL'); setCoSoHienTai(0); setLoaiSanFilter(''); setTuKhoa(''); }}
+              onClick={() => { setMonHienTai(''); setCoSoHienTai(0); setLoaiSanFilter(''); setChiXemYeuThich(false); setTuKhoa(''); }}
               className="px-5 py-2.5 bg-brand-600 text-white rounded-xl font-bold text-xs shadow-md transition"
             >
               Xem tất cả 30 sân hệ thống
@@ -885,11 +420,29 @@ export default function TrangTimSan() {
                       </span>
                     </div>
 
-                    {/* Badge Mã Sân độc lập */}
-                    <div className="absolute top-3 right-3 z-10">
+                    {/* Badge Mã Sân + Nút Tim Yêu Thích */}
+                    <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
                       <span className="px-2.5 py-1 rounded-full text-[11px] font-black bg-slate-900/80 text-white backdrop-blur-md border border-white/20 shadow-md">
                         Mã: {san.courtCode}
                       </span>
+                      {(() => {
+                        const daThich = danhSachYeuThich.includes(san.courtCode);
+                        return (
+                          <button
+                            type="button"
+                            onClick={(e) => xuLyToggleTim(e, san)}
+                            aria-label={daThich ? `Bỏ yêu thích ${san.name}` : `Lưu ${san.name} vào yêu thích`}
+                            title={daThich ? 'Bỏ khỏi Sân yêu thích' : 'Lưu vào Sân yêu thích'}
+                            className={`w-8 h-8 rounded-full backdrop-blur-md border flex items-center justify-center shadow-md transition-all cursor-pointer active:scale-90 ${
+                              daThich
+                                ? 'bg-white border-rose-200 text-rose-500 scale-105'
+                                : 'bg-slate-900/65 hover:bg-white text-white hover:text-rose-500 border-white/25'
+                            }`}
+                          >
+                            <Heart className={`w-4 h-4 transition-transform ${daThich ? 'fill-rose-500 text-rose-500' : ''}`} />
+                          </button>
+                        );
+                      })()}
                     </div>
 
                     {/* Overlay gradient dưới đáy ảnh */}

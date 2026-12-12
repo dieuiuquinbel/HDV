@@ -43,14 +43,12 @@ public class KhoiTaoDuLieuSanMau implements CommandLineRunner {
 
     private void khoiTaoLoaiTheThao() {
         if (khoLoaiTheThao.count() == 0) {
-            log.info("Khoi tao cac bo mon the thao he thong ESportKing...");
+            log.info("Khoi tao 4 bo mon the thao he thong ESportKing...");
             LoaiTheThao football = LoaiTheThao.builder().code("FOOTBALL").name("Bóng Đá").build();
             LoaiTheThao badminton = LoaiTheThao.builder().code("BADMINTON").name("Cầu Lông").build();
             LoaiTheThao tennis = LoaiTheThao.builder().code("TENNIS").name("Tennis").build();
             LoaiTheThao basketball = LoaiTheThao.builder().code("BASKETBALL").name("Bóng Rổ").build();
-            LoaiTheThao pickleball = LoaiTheThao.builder().code("PICKLEBALL").name("Pickleball").build();
-            LoaiTheThao volleyball = LoaiTheThao.builder().code("VOLLEYBALL").name("Bóng Chuyền").build();
-            khoLoaiTheThao.saveAll(List.of(football, badminton, tennis, basketball, pickleball, volleyball));
+            khoLoaiTheThao.saveAll(List.of(football, badminton, tennis, basketball));
         }
     }
 

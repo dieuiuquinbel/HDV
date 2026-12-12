@@ -1,6 +1,8 @@
 package com.sportbooking.paymentservice.dichvu;
 
 import com.sportbooking.paymentservice.dulieu.*;
+import com.sportbooking.paymentservice.hoadon.DichVuXuatHoaDonPdf;
+import com.sportbooking.paymentservice.khodulieu.KhoDoiSoatThanhToan;
 import com.sportbooking.paymentservice.khodulieu.KhoGiaoDichThanhToan;
 import com.sportbooking.paymentservice.khodulieu.KhoGiaoDichVi;
 import com.sportbooking.paymentservice.khodulieu.KhoThongTinVi;
@@ -8,13 +10,20 @@ import com.sportbooking.paymentservice.ngoaile.LoiNghiepVu;
 import com.sportbooking.paymentservice.thucthe.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -25,32 +34,30 @@ public class DichVuVi {
     private final KhoThongTinVi khoThongTinVi;
     private final KhoGiaoDichVi khoGiaoDichVi;
     private final KhoGiaoDichThanhToan khoGiaoDichThanhToan;
+    private final KhoDoiSoatThanhToan khoDoiSoatThanhToan;
     private final DichVuGoiDatSanNoiBo dichVuGoiDatSanNoiBo;
     private final DichVuGoiThongBaoNoiBo dichVuGoiThongBaoNoiBo;
+    private final DichVuXuatHoaDonPdf dichVuXuatHoaDonPdf;
+    private final TransactionTemplate transactionTemplate;
 
-    // So du mac dinh khoi tao cho tai khoan trai nghiem
-    private static final BigDecimal INITIAL_BALANCE = new BigDecimal("1000000");
+    private static final BigDecimal INITIAL_BALANCE = BigDecimal.ZERO;
+    private static final BigDecimal MIN_TOPUP = new BigDecimal("10000");
+
+    @Value("${app.payment.demo-mode:false}")
+    private boolean demoMode;
+
+    @Value("${app.payment.max-demo-topup:5000000}")
+    private BigDecimal maxDemoTopup = new BigDecimal("5000000");
 
     @Transactional
     public ThongTinVi layHoacTaoVi(Long userId) {
         return khoThongTinVi.findByUserId(userId).orElseGet(() -> {
             int inserted = khoThongTinVi.insertIgnoreWallet(userId, INITIAL_BALANCE);
             ThongTinVi moi = khoThongTinVi.findByUserId(userId)
-                    .orElseThrow(() -> new LoiNghiepVu(HttpStatus.INTERNAL_SERVER_ERROR, "WALLET_INIT_FAILED", "Không thể khởi tạo ví cho tài khoản."));
+                    .orElseThrow(() -> new LoiNghiepVu(HttpStatus.INTERNAL_SERVER_ERROR, "WALLET_INIT_FAILED",
+                            "Không thể khởi tạo ví cho tài khoản."));
             if (inserted > 0) {
-                // Ghi nhan giao dich qua tang khoi tao duy nhat 1 lan
-                GiaoDichVi tx = GiaoDichVi.builder()
-                        .walletId(moi.getId())
-                        .userId(userId)
-                        .type(LoaiGiaoDichVi.TOP_UP)
-                        .amount(INITIAL_BALANCE)
-                        .balanceBefore(BigDecimal.ZERO)
-                        .balanceAfter(INITIAL_BALANCE)
-                        .description("Tặng số dư trải nghiệm hệ thống SportPay ESportKing")
-                        .referenceId("INIT-" + userId)
-                        .build();
-                khoGiaoDichVi.save(tx);
-                log.info("Khoi tao vi moi cho userId={} voi so du khoi diem: {}", userId, INITIAL_BALANCE);
+                log.info("Khoi tao vi moi cho userId={} voi so du khoi diem: 0 VND", userId);
             }
             return moi;
         });
@@ -63,16 +70,21 @@ public class DichVuVi {
                 .stream()
                 .map(TraVeGiaoDichVi::tuThucThe)
                 .collect(Collectors.toList());
-        return TraVeThongTinVi.tuThucThe(vi, recent);
+        TraVeThongTinVi result = TraVeThongTinVi.tuThucThe(vi, recent);
+        result.setDemoMode(demoMode);
+        return result;
     }
 
     @Transactional
     public TraVeGiaoDichVi rutTien(Long userId, YeuCauRutTien yeuCau) {
+        if (!demoMode) {
+            throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "DEMO_MODE_DISABLED",
+                    "Rút tiền demo đã tắt. Hệ thống chưa tích hợp chuyển tiền ngân hàng thực tế.");
+        }
         if (yeuCau.getAmount() == null || yeuCau.getAmount().compareTo(new BigDecimal("2000")) <= 0) {
             throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "INVALID_AMOUNT", "Số tiền rút phải lớn hơn 2.000 VNĐ.");
         }
 
-        // Lock pessimistic de tranh race condition
         ThongTinVi vi = khoThongTinVi.findByUserIdWithLock(userId)
                 .orElseGet(() -> layHoacTaoVi(userId));
 
@@ -100,11 +112,10 @@ public class DichVuVi {
                 .balanceBefore(before)
                 .balanceAfter(after)
                 .description(moTa)
-                .referenceId("WD-" + System.currentTimeMillis())
+                .referenceId("WD-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase())
                 .build();
         tx = khoGiaoDichVi.save(tx);
 
-        // Gui thong bao ve chuong in-app
         String tbTieuDe = "Rút tiền về ngân hàng thành công";
         String tbNoiDung = String.format("Đã chuyển thành công %,d đ vào tài khoản %s - %s (%s). Số dư ví còn lại: %,d đ.",
                 yeuCau.getAmount().longValue(),
@@ -112,26 +123,53 @@ public class DichVuVi {
                 yeuCau.getBankName(),
                 yeuCau.getAccountName(),
                 after.longValue());
-        dichVuGoiThongBaoNoiBo.guiThongBao(userId, tbTieuDe, tbNoiDung, "WITHDRAW_SUCCESS", String.valueOf(tx.getId()));
+        String refId = String.valueOf(tx.getId());
+        guiThongBaoSauCommit(() -> dichVuGoiThongBaoNoiBo.guiThongBao(userId, tbTieuDe, tbNoiDung, "WITHDRAW_SUCCESS", refId));
 
         return TraVeGiaoDichVi.tuThucThe(tx);
     }
 
     @Transactional
     public TraVeGiaoDichVi napTien(Long userId, BigDecimal soTien, String phuongThuc) {
-        if (soTien == null || soTien.compareTo(new BigDecimal("10000")) < 0) {
+        return napTien(userId, soTien, phuongThuc, null);
+    }
+
+    @Transactional
+    public TraVeGiaoDichVi napTien(Long userId, BigDecimal soTien, String phuongThuc, String idempotencyKey) {
+        if (!demoMode) {
+            throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "DEMO_MODE_DISABLED",
+                    "Chế độ nạp ví demo đã bị tắt trên môi trường hiện tại.");
+        }
+
+        if (soTien == null || soTien.compareTo(MIN_TOPUP) < 0) {
             throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "INVALID_AMOUNT", "Số tiền nạp tối thiểu là 10.000 VNĐ.");
         }
 
+        if (maxDemoTopup != null && soTien.compareTo(maxDemoTopup) > 0) {
+            throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "TOPUP_LIMIT_EXCEEDED",
+                    String.format("Số tiền nạp demo tối đa mỗi lần là %,d VNĐ.", maxDemoTopup.longValue()));
+        }
+
+        String refId = (idempotencyKey != null && !idempotencyKey.isBlank())
+                ? "TOP-IDEM-" + idempotencyKey.trim().substring(0, Math.min(idempotencyKey.trim().length(), 60))
+                : "TOP-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
+
         ThongTinVi vi = khoThongTinVi.findByUserIdWithLock(userId)
                 .orElseGet(() -> layHoacTaoVi(userId));
+
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            Optional<GiaoDichVi> existing = khoGiaoDichVi.findByUserIdAndReferenceId(userId, refId);
+            if (existing.isPresent()) {
+                return TraVeGiaoDichVi.tuThucThe(existing.get());
+            }
+        }
 
         BigDecimal before = vi.getBalance();
         BigDecimal after = before.add(soTien);
         vi.setBalance(after);
         khoThongTinVi.save(vi);
 
-        String moTa = "Nạp tiền vào ví qua " + (phuongThuc != null ? phuongThuc : "Chuyển khoản");
+        String moTa = "Nạp tiền vào ví qua " + (phuongThuc != null && !phuongThuc.isBlank() ? phuongThuc : "Chuyển khoản (Demo)");
 
         GiaoDichVi tx = GiaoDichVi.builder()
                 .walletId(vi.getId())
@@ -141,15 +179,15 @@ public class DichVuVi {
                 .balanceBefore(before)
                 .balanceAfter(after)
                 .description(moTa)
-                .referenceId("TOP-" + System.currentTimeMillis())
+                .referenceId(refId)
                 .build();
         tx = khoGiaoDichVi.save(tx);
 
-        dichVuGoiThongBaoNoiBo.guiThongBao(userId,
-                "Nạp tiền vào Ví ESportKing thành công",
-                String.format("Bạn vừa nạp thành công %,d đ vào ví. Số dư hiện tại: %,d đ.", soTien.longValue(), after.longValue()),
-                "WALLET_TOPUP",
-                String.valueOf(tx.getId()));
+        String txIdStr = String.valueOf(tx.getId());
+        String msg = String.format("Bạn vừa nạp thành công %,d đ vào ví. Số dư hiện tại: %,d đ.",
+                soTien.longValue(), after.longValue());
+        guiThongBaoSauCommit(() -> dichVuGoiThongBaoNoiBo.guiThongBao(
+                userId, "Nạp tiền vào Ví ESportKing thành công", msg, "WALLET_TOPUP", txIdStr));
 
         return TraVeGiaoDichVi.tuThucThe(tx);
     }
@@ -176,81 +214,166 @@ public class DichVuVi {
                 .balanceBefore(before)
                 .balanceAfter(after)
                 .description(lyDo != null ? lyDo : ("Hoàn tiền đơn đặt #" + bookingId))
-                .referenceId("REFUND-" + bookingId)
+                .referenceId("REFUND-" + bookingId + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase())
                 .build();
         khoGiaoDichVi.save(tx);
         log.info("Da hoan tien {} vao vi cho userId={} theo bookingId={}", soTien, userId, bookingId);
     }
 
-    @Transactional
     public TraVeGiaoDichThanhToan thanhToanBangVi(Long userId, Long bookingId) {
-        // Lay thong tin thanh toan va kiem tra quyen so huu don (chong IDOR)
-        GiaoDichThanhToan tx = khoGiaoDichThanhToan.findByBookingId(bookingId)
-                .orElseGet(() -> {
-                    TraVeThanhToanNoiBo summary = dichVuGoiDatSanNoiBo.layThongTinThanhToan(bookingId);
-                    if (summary.getCustomerId() != null && !summary.getCustomerId().equals(userId)) {
-                        throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN", "Bạn không có quyền thanh toán đơn đặt sân của người khác.");
+        // 1. Dam bao co ban ghi GiaoDichThanhToan (goi Booking Service ben ngoai DB transaction)
+        if (khoGiaoDichThanhToan.findByBookingId(bookingId).isEmpty()) {
+            TraVeThanhToanNoiBo summary = dichVuGoiDatSanNoiBo.layThongTinThanhToan(bookingId);
+            if (summary.getCustomerId() != null && !summary.getCustomerId().equals(userId)) {
+                throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                        "Bạn không có quyền thanh toán đơn đặt sân của người khác.");
+            }
+            if (!"PENDING_PAYMENT".equals(summary.getStatus())
+                    || (summary.getExpiredAt() != null && summary.getExpiredAt().isBefore(Instant.now()))) {
+                throw new LoiNghiepVu(HttpStatus.CONFLICT, "BOOKING_NOT_PAYABLE",
+                        "Đơn đặt không ở trạng thái có thể thanh toán hoặc đã hết hạn.");
+            }
+            try {
+                transactionTemplate.execute(s -> {
+                    if (khoGiaoDichThanhToan.findByBookingId(bookingId).isEmpty()) {
+                        String walletRef = "WALLET-" + bookingId + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+                        GiaoDichThanhToan moi = GiaoDichThanhToan.builder()
+                                .bookingId(bookingId)
+                                .customerId(userId)
+                                .amount(summary.getTotalAmount())
+                                .currency(summary.getCurrency() != null ? summary.getCurrency() : "VND")
+                                .method("WALLET")
+                                .status(TrangThaiThanhToan.PENDING)
+                                .transactionCode("TX-" + walletRef)
+                                .currentAttemptReference("ATT-" + walletRef)
+                                .build();
+                        khoGiaoDichThanhToan.save(moi);
                     }
-                    String walletRef = "WALLET-" + bookingId + "-" + System.currentTimeMillis();
-                    GiaoDichThanhToan moi = GiaoDichThanhToan.builder()
-                            .bookingId(bookingId)
-                            .customerId(userId)
-                            .amount(summary.getTotalAmount())
-                            .currency("VND")
-                            .method("WALLET")
-                            .status(TrangThaiThanhToan.PENDING)
-                            .transactionCode("TX-" + walletRef)
-                            .currentAttemptReference("ATT-" + walletRef)
-                            .build();
-                    return khoGiaoDichThanhToan.save(moi);
+                    return null;
                 });
-
-        if (tx.getCustomerId() != null && !tx.getCustomerId().equals(userId)) {
-            throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN", "Bạn không có quyền thanh toán đơn đặt sân của người khác.");
+            } catch (DataIntegrityViolationException ignored) {
+                // Concurrent creation -> buoc tiep theo se lock va doc lai
+            }
         }
 
-        if (tx.getStatus() == TrangThaiThanhToan.SUCCESS) {
-            return TraVeGiaoDichThanhToan.tuThucThe(tx);
+        // 2. Tru tien vi & chuyen trang thai trong cung transaction co PESSIMISTIC_WRITE lock
+        GiaoDichThanhToan tx = transactionTemplate.execute(status -> {
+            GiaoDichThanhToan lockedTx = khoGiaoDichThanhToan.findByBookingIdWithLock(bookingId)
+                    .orElseThrow(() -> new LoiNghiepVu(HttpStatus.NOT_FOUND, "PAYMENT_NOT_FOUND",
+                            "Không tìm thấy giao dịch thanh toán."));
+
+            if (lockedTx.getCustomerId() != null && !lockedTx.getCustomerId().equals(userId)) {
+                throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                        "Bạn không có quyền thanh toán đơn đặt sân của người khác.");
+            }
+
+            if (lockedTx.getStatus() == TrangThaiThanhToan.SUCCESS) {
+                return lockedTx;
+            }
+
+            if (lockedTx.getStatus() != TrangThaiThanhToan.PENDING) {
+                throw new LoiNghiepVu(HttpStatus.CONFLICT, "PAYMENT_NOT_PENDING",
+                        "Giao dịch không ở trạng thái chờ thanh toán (trạng thái hiện tại: " + lockedTx.getStatus() + ").");
+            }
+
+            ThongTinVi vi = khoThongTinVi.findByUserIdWithLock(userId)
+                    .orElseGet(() -> layHoacTaoVi(userId));
+
+            if (vi.getBalance().compareTo(lockedTx.getAmount()) < 0) {
+                throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "INSUFFICIENT_BALANCE",
+                        String.format("Số dư Ví ESportKing không đủ (Số dư: %,d đ, Cần thanh toán: %,d đ). Vui lòng nạp thêm tiền.",
+                                vi.getBalance().longValue(), lockedTx.getAmount().longValue()));
+            }
+
+            BigDecimal before = vi.getBalance();
+            BigDecimal after = before.subtract(lockedTx.getAmount());
+            vi.setBalance(after);
+            khoThongTinVi.save(vi);
+
+            GiaoDichVi wTx = GiaoDichVi.builder()
+                    .walletId(vi.getId())
+                    .userId(userId)
+                    .type(LoaiGiaoDichVi.PAYMENT)
+                    .amount(lockedTx.getAmount())
+                    .balanceBefore(before)
+                    .balanceAfter(after)
+                    .description("Thanh toán đơn đặt sân #" + bookingId + " bằng Số dư Ví ESportKing")
+                    .referenceId("PAY-BOOKING-" + bookingId)
+                    .build();
+            khoGiaoDichVi.save(wTx);
+
+            lockedTx.setStatus(TrangThaiThanhToan.SUCCESS);
+            lockedTx.setMethod("WALLET");
+            lockedTx.setCustomerId(userId);
+            return khoGiaoDichThanhToan.save(lockedTx);
+        });
+
+        if (tx.getStatus() == TrangThaiThanhToan.SUCCESS && "CONFIRMED".equals(tx.getCallbackStatus())) {
+            dichVuXuatHoaDonPdf.xuatHoaDonAnToan(tx.getId());
+            return TraVeGiaoDichThanhToan.tuThucThe(khoGiaoDichThanhToan.findById(tx.getId()).orElse(tx));
         }
 
-        // Lock vi cua user
-        ThongTinVi vi = khoThongTinVi.findByUserIdWithLock(userId)
-                .orElseGet(() -> layHoacTaoVi(userId));
+        // 3. Goi xac nhan sang Booking Service ben ngoai DB transaction
+        try {
+            boolean confirmed = dichVuGoiDatSanNoiBo.xacNhanThanhToan(
+                    bookingId, tx.getId(), tx.getCurrentAttemptReference(), Instant.now());
 
-        if (vi.getBalance().compareTo(tx.getAmount()) < 0) {
-            throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "INSUFFICIENT_BALANCE",
-                    String.format("Số dư Ví ESportKing không đủ (Số dư: %,d đ, Cần thanh toán: %,d đ). Vui lòng nạp thêm tiền.",
-                            vi.getBalance().longValue(), tx.getAmount().longValue()));
+            if (confirmed) {
+                transactionTemplate.execute(s -> {
+                    khoGiaoDichThanhToan.findById(tx.getId()).ifPresent(cur -> {
+                        cur.setCallbackStatus("CONFIRMED");
+                        khoGiaoDichThanhToan.save(cur);
+                    });
+                    return null;
+                });
+                dichVuXuatHoaDonPdf.xuatHoaDonAnToan(tx.getId());
+            } else {
+                // Booking Service tam thoi khong phan hoi -> Ghi doi soat de worker xu ly lai
+                transactionTemplate.execute(s -> {
+                    khoGiaoDichThanhToan.findById(tx.getId()).ifPresent(cur -> {
+                        cur.setCallbackStatus("RECONCILIATION_REQUIRED");
+                        khoGiaoDichThanhToan.save(cur);
+                    });
+                    khoDoiSoatThanhToan.save(DoiSoatThanhToan.builder()
+                            .paymentId(tx.getId())
+                            .status("RECONCILIATION_REQUIRED")
+                            .retryCount(3)
+                            .lastError("Thanh toan vi thanh cong nhung Booking Service chua phan hoi")
+                            .build());
+                    return null;
+                });
+            }
+        } catch (LoiNghiepVu conflictEx) {
+            // Don dat da het han/huy ngay luc tru vi -> Hoan lai tien vao vi tu dong de khach khong mat tien
+            transactionTemplate.execute(s -> {
+                khoGiaoDichThanhToan.findByIdWithLock(tx.getId()).ifPresent(cur -> {
+                    if (cur.getStatus() == TrangThaiThanhToan.SUCCESS) {
+                        cur.setStatus(TrangThaiThanhToan.REJECTED_EXPIRED);
+                        cur.setCallbackStatus("AUTO_REFUNDED_EXPIRED");
+                        khoGiaoDichThanhToan.save(cur);
+                        hoanTienVaoVi(userId, cur.getAmount(), bookingId,
+                                "Tự động hoàn tiền do đơn #" + bookingId + " đã hết hạn khi thanh toán ví");
+                    }
+                });
+                return null;
+            });
+            throw conflictEx;
         }
 
-        // Tru tien trong vi
-        BigDecimal before = vi.getBalance();
-        BigDecimal after = before.subtract(tx.getAmount());
-        vi.setBalance(after);
-        khoThongTinVi.save(vi);
+        GiaoDichThanhToan finalTx = khoGiaoDichThanhToan.findById(tx.getId()).orElse(tx);
+        return TraVeGiaoDichThanhToan.tuThucThe(finalTx);
+    }
 
-        // Ghi log giao dich vi
-        GiaoDichVi wTx = GiaoDichVi.builder()
-                .walletId(vi.getId())
-                .userId(userId)
-                .type(LoaiGiaoDichVi.PAYMENT)
-                .amount(tx.getAmount())
-                .balanceBefore(before)
-                .balanceAfter(after)
-                .description("Thanh toán đơn đặt sân #" + bookingId + " bằng Số dư Ví ESportKing")
-                .referenceId("PAY-BOOKING-" + bookingId)
-                .build();
-        khoGiaoDichVi.save(wTx);
-
-        // Cap nhat giao dich thanh toan sang SUCCESS
-        tx.setStatus(TrangThaiThanhToan.SUCCESS);
-        tx.setMethod("WALLET");
-        tx.setCustomerId(userId);
-        tx = khoGiaoDichThanhToan.save(tx);
-
-        // Goi xac nhan sang Booking Service (Booking Service se tu dong gui 1 thong bao PAYMENT_SUCCESS)
-        dichVuGoiDatSanNoiBo.xacNhanThanhToan(bookingId, tx.getId(), "WALLET-" + tx.getId(), Instant.now());
-
-        return TraVeGiaoDichThanhToan.tuThucThe(tx);
+    private void guiThongBaoSauCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 }

@@ -39,4 +39,17 @@ public class DieuKhienNoiBoSan {
 
         return ResponseEntity.ok(dichVuSanCon.layCauHinhDatSan(courtId, date));
     }
+
+    @GetMapping("/batch-configuration")
+    public ResponseEntity<java.util.List<TraVeCauHinhDatSan>> layCauHinhDatSanHangLoat(
+            @RequestParam java.util.List<Long> courtIds,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestHeader(value = "X-Internal-Api-Key", required = false) String khoaGuiLen) {
+
+        if (khoaGuiLen == null || !khoaGuiLen.equals(khoaNoiBo)) {
+            throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN", "Truy cập dịch vụ nội bộ bị từ chối.");
+        }
+
+        return ResponseEntity.ok(dichVuSanCon.layCauHinhDatSanHangLoat(courtIds, date != null ? date : LocalDate.now()));
+    }
 }

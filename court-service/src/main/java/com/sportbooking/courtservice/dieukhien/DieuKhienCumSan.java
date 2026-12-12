@@ -32,6 +32,8 @@ public class DieuKhienCumSan {
     private final com.sportbooking.courtservice.dichvu.DichVuSanCon dichVuSanCon;
     private final com.sportbooking.courtservice.khodulieu.KhoTienIch khoTienIch;
 
+    private static final java.util.Set<String> ALLOWED_SORT_FIELDS = java.util.Set.of("id", "createdAt", "name", "district", "status");
+
     @GetMapping
     public ResponseEntity<Page<TraVeCumSan>> layDanhSach(
             @RequestParam(required = false) String sportType,
@@ -44,8 +46,10 @@ public class DieuKhienCumSan {
             @RequestParam(defaultValue = "12") int size,
             @RequestParam(defaultValue = "createdAt,desc") String[] sort) {
 
-        Sort sapXep = Sort.by(sort.length > 1 && sort[1].equalsIgnoreCase("asc") ? Sort.Direction.ASC : Sort.Direction.DESC, sort[0]);
-        Pageable phanTrang = PageRequest.of(page, Math.min(size, 100), sapXep);
+        String sortField = (sort != null && sort.length > 0 && ALLOWED_SORT_FIELDS.contains(sort[0])) ? sort[0] : "createdAt";
+        Sort.Direction dir = (sort != null && sort.length > 1 && sort[1].equalsIgnoreCase("asc")) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        Sort sapXep = Sort.by(dir, sortField);
+        Pageable phanTrang = PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 100), sapXep);
 
         return ResponseEntity.ok(dichVuCumSan.layDanhSachCumSan(
                 sportType, district, configType, surface, priceMin, priceMax, phanTrang));

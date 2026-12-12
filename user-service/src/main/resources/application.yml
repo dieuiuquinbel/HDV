@@ -25,6 +25,7 @@ spring:
     redis:
       host: ${SPRING_DATA_REDIS_HOST:localhost}
       port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
       timeout: 500ms
   mail:
     host: ${SMTP_HOST:smtp.gmail.com}
@@ -46,9 +47,16 @@ jwt:
 internal:
   api-key: ${INTERNAL_API_KEY:sport-internal-secret-key-2026-very-secure}
 
+gateway:
+  token: ${GATEWAY_TOKEN:sport-gateway-verified-token-2026}
+
 app:
   otp:
     expose-in-response: ${EXPOSE_OTP_IN_RESPONSE:false}
+  cookie:
+    secure: ${COOKIE_SECURE:false}
+  seed:
+    overwrite-passwords: ${SEED_OVERWRITE_PASSWORDS:false}
 
 springdoc:
   api-docs:
@@ -63,7 +71,7 @@ management:
         include: health,info
   endpoint:
     health:
-      show-details: always
+      show-details: when-authorized
   health:
     mail:
       enabled: false

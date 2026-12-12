@@ -60,20 +60,25 @@ public class DichVuNguoiDung {
     @Value("${app.otp.expose-in-response:false}")
     private boolean exposeOtpInResponse;
 
+    @Value("${app.cookie.secure:false}")
+    private boolean cookieSecure;
+
     private static final int OTP_RESEND_COOLDOWN_SECONDS = 10;
     private static final int MAX_OTP_RESEND_ATTEMPTS = 3;
+    private static final int MAX_TRACKED_EMAILS = 5000;
 
     private final Map<String, Integer> failedAttemptsByEmail = new ConcurrentHashMap<>();
     private final Map<String, Integer> resendCountByEmail = new ConcurrentHashMap<>();
 
     @Transactional
     public TraVeDangKyOtp dangKy(YeuCauDangKy yeuCau) {
-        if (khoNguoiDung.existsByEmail(yeuCau.getEmail())) {
+        String normalizedEmail = yeuCau.getEmail().trim().toLowerCase();
+        if (khoNguoiDung.existsByEmail(normalizedEmail)) {
             throw new LoiNghiepVu(HttpStatus.CONFLICT, "EMAIL_ALREADY_EXISTS", "Email này đã được sử dụng trên hệ thống.");
         }
 
         NguoiDung user = NguoiDung.builder()
-                .email(yeuCau.getEmail().trim().toLowerCase())
+                .email(normalizedEmail)
                 .passwordHash(passwordEncoder.encode(yeuCau.getPassword()))
                 .fullName(yeuCau.getFullName().trim())
                 .phone(yeuCau.getPhone() != null ? yeuCau.getPhone().trim() : null)
@@ -118,7 +123,7 @@ public class DichVuNguoiDung {
                 .build();
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = LoiNghiepVu.class)
     public TraVeNguoiDung xacMinhOtp(YeuCauXacMinhOtp yeuCau) {
         String email = yeuCau.getEmail().trim().toLowerCase();
         NguoiDung user = khoNguoiDung.findByEmail(email)
@@ -138,7 +143,13 @@ public class DichVuNguoiDung {
         Optional<MaOtp> otpOpt = khoMaOtp.findTopByEmailAndOtpCodeAndVerifiedFalseOrderByIdDesc(email, yeuCau.getOtpCode());
         if (otpOpt.isEmpty()) {
             int newFailed = failed + 1;
+            if (failedAttemptsByEmail.size() >= MAX_TRACKED_EMAILS) {
+                failedAttemptsByEmail.clear();
+            }
             failedAttemptsByEmail.put(email, newFailed);
+            if (newFailed >= 5) {
+                khoMaOtp.invalidateOldOtps(email);
+            }
             int remaining = Math.max(0, 5 - newFailed);
             throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "INVALID_OTP",
                     "Mã OTP không chính xác (còn lại " + remaining + " lần thử).");
@@ -162,6 +173,9 @@ public class DichVuNguoiDung {
 
     @Transactional
     public TraVeDangKyOtp guiLaiOtp(String emailRaw) {
+        if (emailRaw == null || emailRaw.isBlank()) {
+            throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "EMAIL_REQUIRED", "Vui lòng cung cấp địa chỉ email.");
+        }
         String email = emailRaw.trim().toLowerCase();
         NguoiDung user = khoNguoiDung.findByEmail(email)
                 .orElseThrow(() -> new LoiNghiepVu(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "Không tìm thấy tài khoản người dùng."));
@@ -191,6 +205,9 @@ public class DichVuNguoiDung {
         // Vo hieu hoa cac ma OTP cu chua xac minh va tang bo dem gui lai
         khoMaOtp.invalidateOldOtps(email);
         failedAttemptsByEmail.remove(email);
+        if (resendCountByEmail.size() >= MAX_TRACKED_EMAILS) {
+            resendCountByEmail.clear();
+        }
         resendCountByEmail.put(email, daGuiLai + 1);
 
         java.security.SecureRandom secureRandom = new java.security.SecureRandom();
@@ -242,17 +259,21 @@ public class DichVuNguoiDung {
 
         String token = dichVuJwt.taoToken(user);
 
-        // Cookie HttpOnly access_token cho JWT (7 ngay duy tri dang nhap)
+        // Cookie HttpOnly access_token cho JWT (kem SameSite=Lax chong CSRF)
         Cookie jwtCookie = new Cookie("access_token", token);
         jwtCookie.setHttpOnly(true);
+        jwtCookie.setSecure(cookieSecure);
+        jwtCookie.setAttribute("SameSite", "Lax");
         jwtCookie.setPath("/");
         jwtCookie.setMaxAge(7 * 24 * 60 * 60);
         phanHoi.addCookie(jwtCookie);
 
-        // Cookie XSRF-TOKEN cho double submit csrf (7 ngay)
+        // Cookie XSRF-TOKEN cho double submit csrf
         String csrfToken = UUID.randomUUID().toString();
         Cookie csrfCookie = new Cookie("XSRF-TOKEN", csrfToken);
         csrfCookie.setHttpOnly(false);
+        csrfCookie.setSecure(cookieSecure);
+        csrfCookie.setAttribute("SameSite", "Lax");
         csrfCookie.setPath("/");
         csrfCookie.setMaxAge(7 * 24 * 60 * 60);
         phanHoi.addCookie(csrfCookie);
@@ -260,15 +281,33 @@ public class DichVuNguoiDung {
         return TraVeNguoiDung.tuThucThe(user);
     }
 
+    @Transactional
     public void dangXuat(HttpServletResponse phanHoi) {
+        dangXuat(null, phanHoi);
+    }
+
+    @Transactional
+    public void dangXuat(Long userId, HttpServletResponse phanHoi) {
+        if (userId != null) {
+            khoNguoiDung.findById(userId).ifPresent(user -> {
+                user.setTokenVersion(user.getTokenVersion() + 1);
+                khoNguoiDung.save(user);
+                dongBoCacheTokenVersionRedis(user.getId(), user.getTokenVersion());
+            });
+        }
+
         Cookie jwtCookie = new Cookie("access_token", "");
         jwtCookie.setHttpOnly(true);
+        jwtCookie.setSecure(cookieSecure);
+        jwtCookie.setAttribute("SameSite", "Lax");
         jwtCookie.setPath("/");
         jwtCookie.setMaxAge(0);
         phanHoi.addCookie(jwtCookie);
 
         Cookie csrfCookie = new Cookie("XSRF-TOKEN", "");
         csrfCookie.setHttpOnly(false);
+        csrfCookie.setSecure(cookieSecure);
+        csrfCookie.setAttribute("SameSite", "Lax");
         csrfCookie.setPath("/");
         csrfCookie.setMaxAge(0);
         phanHoi.addCookie(csrfCookie);
@@ -316,9 +355,9 @@ public class DichVuNguoiDung {
         if (khoNguoiDung.existsByEmail(yeuCau.getEmail().trim().toLowerCase())) {
             throw new LoiNghiepVu(HttpStatus.CONFLICT, "EMAIL_ALREADY_EXISTS", "Email này đã được sử dụng trên hệ thống.");
         }
-        String passwordRaw = (yeuCau.getPassword() != null && !yeuCau.getPassword().isBlank()) 
-                ? yeuCau.getPassword().trim() 
-                : "123456";
+        String passwordRaw = (yeuCau.getPassword() != null && !yeuCau.getPassword().isBlank())
+                ? yeuCau.getPassword().trim()
+                : ("Sp@" + UUID.randomUUID().toString().substring(0, 10));
 
         NguoiDung user = NguoiDung.builder()
                 .email(yeuCau.getEmail().trim().toLowerCase())

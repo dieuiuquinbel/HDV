@@ -38,6 +38,8 @@ public class DieuKhienNguoiDung {
         return ResponseEntity.ok(dichVuNguoiDung.layThongTinBanThan(userId));
     }
 
+    private static final java.util.Set<String> ALLOWED_SORT_FIELDS = java.util.Set.of("id", "createdAt", "email", "fullName", "role", "status");
+
     @GetMapping
     public ResponseEntity<Page<TraVeNguoiDung>> layDanhSachNguoiDung(
             @RequestParam(required = false) VaiTro role,
@@ -51,8 +53,10 @@ public class DieuKhienNguoiDung {
             throw new LoiNghiepVu(HttpStatus.FORBIDDEN, "FORBIDDEN", "Chi quan tri vien moi co quyen xem danh sach");
         }
 
-        Sort sapXep = Sort.by(sort.length > 1 && sort[1].equalsIgnoreCase("asc") ? Sort.Direction.ASC : Sort.Direction.DESC, sort[0]);
-        Pageable phanTrang = PageRequest.of(page, Math.min(size, 100), sapXep);
+        String sortField = (sort != null && sort.length > 0 && ALLOWED_SORT_FIELDS.contains(sort[0])) ? sort[0] : "id";
+        Sort.Direction dir = (sort != null && sort.length > 1 && sort[1].equalsIgnoreCase("asc")) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        Sort sapXep = Sort.by(dir, sortField);
+        Pageable phanTrang = PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 100), sapXep);
 
         return ResponseEntity.ok(dichVuNguoiDung.layDanhSachNguoiDung(role, status, phanTrang));
     }
@@ -84,7 +88,7 @@ public class DieuKhienNguoiDung {
     @PutMapping("/{id}")
     public ResponseEntity<TraVeNguoiDung> capNhatNguoiDungAdmin(
             @PathVariable Long id,
-            @RequestBody YeuCauCapNhatNguoiDungAdmin yeuCau,
+            @Valid @RequestBody YeuCauCapNhatNguoiDungAdmin yeuCau,
             @RequestHeader(value = "X-User-Role", required = false) String userRole) {
 
         if (!"ADMIN".equals(userRole)) {

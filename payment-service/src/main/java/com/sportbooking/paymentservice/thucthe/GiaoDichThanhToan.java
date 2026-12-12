@@ -63,6 +63,15 @@ public class GiaoDichThanhToan {
     @Column(name = "current_attempt_reference", nullable = false)
     private String currentAttemptReference;
 
+    @Column(name = "invoice_code", unique = true, length = 64)
+    private String invoiceCode;
+
+    @Column(name = "invoice_file_path", length = 255)
+    private String invoiceFilePath;
+
+    @Column(name = "invoice_generated_at")
+    private Instant invoiceGeneratedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

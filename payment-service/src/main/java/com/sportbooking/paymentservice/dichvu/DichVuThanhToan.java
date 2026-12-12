@@ -6,6 +6,7 @@
 package com.sportbooking.paymentservice.dichvu;
 
 import com.sportbooking.paymentservice.dulieu.*;
+import com.sportbooking.paymentservice.hoadon.DichVuXuatHoaDonPdf;
 import com.sportbooking.paymentservice.khodulieu.*;
 import com.sportbooking.paymentservice.ngoaile.LoiNghiepVu;
 import com.sportbooking.paymentservice.thucthe.*;
@@ -35,6 +36,7 @@ public class DichVuThanhToan {
     private final KhoHoanTien khoHoanTien;
     private final DichVuGoiDatSanNoiBo dichVuGoiDatSanNoiBo;
     private final DichVuVi dichVuVi;
+    private final DichVuXuatHoaDonPdf dichVuXuatHoaDonPdf;
     private final TransactionTemplate transactionTemplate;
 
     @Transactional
@@ -154,6 +156,7 @@ public class DichVuThanhToan {
                     khoGiaoDichThanhToan.save(currentTx);
                     return null;
                 });
+                dichVuXuatHoaDonPdf.xuatHoaDonAnToan(tx.getId());
             }
         } catch (LoiNghiepVu conflictEx) {
             // Booking da het han hoac bi huy -> Ghi nhan REJECTED_EXPIRED trong transaction rieng va commit, khong bi rollback
@@ -278,7 +281,7 @@ public class DichVuThanhToan {
 
     @Transactional
     public void hoanTienNoiBo(Long bookingId, BigDecimal soTienHoan, String lyDo) {
-        GiaoDichThanhToan tx = khoGiaoDichThanhToan.findByBookingId(bookingId)
+        GiaoDichThanhToan tx = khoGiaoDichThanhToan.findByBookingIdWithLock(bookingId)
                 .orElseThrow(() -> new LoiNghiepVu(HttpStatus.NOT_FOUND, "PAYMENT_NOT_FOUND", "Không tìm thấy giao dịch thanh toán để hoàn tiền."));
 
         if (tx.getStatus() == TrangThaiThanhToan.REFUNDED) {
@@ -286,8 +289,13 @@ public class DichVuThanhToan {
             return;
         }
 
+        if (tx.getStatus() != TrangThaiThanhToan.SUCCESS) {
+            throw new LoiNghiepVu(HttpStatus.CONFLICT, "PAYMENT_NOT_REFUNDABLE",
+                    "Chỉ có thể hoàn tiền cho giao dịch đã thanh toán thành công.");
+        }
+
         BigDecimal actualAmount = (soTienHoan != null && soTienHoan.compareTo(BigDecimal.ZERO) > 0)
-                ? soTienHoan
+                ? soTienHoan.min(tx.getAmount())
                 : tx.getAmount();
 
         tx.setStatus(TrangThaiThanhToan.REFUNDED);

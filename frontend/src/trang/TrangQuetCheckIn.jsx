@@ -2,7 +2,7 @@
  * File: TrangQuetCheckIn.jsx
  * Muc dich: Tram truc ban, quet ma QR Check-in va dieu phoi dich vu tai san cua he thong ESportKing.
  * Chuc nang:
- * 1. Chon tram truc ban: Co So 1 (Cau Giay), Co So 2 (Dong Da), Co So 3 (Long Bien).
+ * 1. Chon tram truc ban: Co So 1 (Cau Giay), Co So 2 (Dong Da), Co So 3 (Ha Dong).
  * 2. Quet ma QR Check-in tu dong doi chieu: Phat hien lech co so (Venue Mismatch), canh bao khach di nham va mo Google Maps chi duong sang dung co so.
  * 3. Bang dieu phoi dich vu tai san (In-Court Service Dispatcher): Nhan vien tiep nhan yeu cau goi nuoc, goi nguoi nhat bong Tennis voi dong ho do thoi gian dap ung (SLA).
  */
@@ -34,53 +34,24 @@ import {
 } from 'lucide-react';
 import { apiDichVu } from '../dichvu/api';
 import { hienToast } from '../tienich/thongBao';
+import { phatChuongThongBao } from '../tienich/dinhDang';
+import { DANH_SACH_CO_SO_CHUAN as DANH_SACH_CO_SO, nhanDienCoSoTuEmail } from '../hangso/coSoSportKing';
 
-const DANH_SACH_CO_SO = [
-  { id: 1, name: 'Cơ Sở 1 (Cầu Giấy)', address: 'Số 18 Duy Tân, Dịch Vọng Hậu, Cầu Giấy', mapUrl: 'https://maps.google.com/?q=21.031300,105.783500' },
-  { id: 2, name: 'Cơ Sở 2 (Đống Đa)', address: 'Số 102 Trường Chinh, Phương Mai, Đống Đa', mapUrl: 'https://maps.google.com/?q=21.002800,105.839200' },
-  { id: 3, name: 'Cơ Sở 3 (Hà Đông)', address: 'Số 27 Đường Quang Trung, Hà Đông', mapUrl: 'https://maps.google.com/?q=20.972100,105.774500' },
-];
-
-// Phat am thanh chuong quet check-in / co don tiep te moi
-function phatChuongBaoQuay() {
-  try {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) return;
-    const ctx = new AudioContextClass();
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(880, now); // A5
-    osc.frequency.exponentialRampToValueAtTime(1760, now + 0.15); // A6
-    gain.gain.setValueAtTime(0.3, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.6);
-  } catch {}
-}
+const phatChuongBaoQuay = () => phatChuongThongBao(880, 0.6);
 
 export default function TrangQuetCheckIn({ user }) {
   // Tram truc hien tai (Luu trong localStorage hoac mac dinh theo tai khoan nhan vien)
   const [stationVenueId, setStationVenueId] = useState(() => {
-    return Number(localStorage.getItem('esportking_active_station') || 1);
+    const detected = nhanDienCoSoTuEmail(user?.email);
+    return detected || Number(localStorage.getItem('esportking_active_station') || 1);
   });
 
-  // Tu dong chon tram truc ban theo tai khoan nhan vien CS1, CS2, CS3
+  // Tu dong chon tram truc ban theo tai khoan nhan vien (ho tro ca staff1/2/3 va cs1/2/3)
   useEffect(() => {
-    if (user?.email) {
-      if (user.email.includes('cs1')) {
-        setStationVenueId(1);
-        localStorage.setItem('esportking_active_station', '1');
-      } else if (user.email.includes('cs2')) {
-        setStationVenueId(2);
-        localStorage.setItem('esportking_active_station', '2');
-      } else if (user.email.includes('cs3')) {
-        setStationVenueId(3);
-        localStorage.setItem('esportking_active_station', '3');
-      }
+    const detected = nhanDienCoSoTuEmail(user?.email);
+    if (detected) {
+      setStationVenueId(detected);
+      localStorage.setItem('esportking_active_station', String(detected));
     }
   }, [user]);
 
@@ -105,6 +76,9 @@ export default function TrangQuetCheckIn({ user }) {
   const videoRef = useRef(null);
   const fileInputRef = useRef(null);
   const streamRef = useRef(null);
+  const rafIdRef = useRef(null);
+  const scanCanvasRef = useRef(null);
+  const lastScanAtRef = useRef(0);
   const prevPendingCountRef = useRef(0);
 
   // Danh sach yeu cau dich vu tai san lay truc tiep tu Backend API (dong bo da trinh duyet)
@@ -214,7 +188,7 @@ export default function TrangQuetCheckIn({ user }) {
         videoRef.current.srcObject = stream;
         videoRef.current.setAttribute('playsinline', 'true');
         videoRef.current.play();
-        requestAnimationFrame(tickCamera);
+        rafIdRef.current = requestAnimationFrame(tickCamera);
       }
     } catch (err) {
       setLoi('Không thể mở Camera (chưa cấp quyền hoặc không có thiết bị). Hãy dùng tính năng Tải ảnh QR!');
@@ -224,37 +198,58 @@ export default function TrangQuetCheckIn({ user }) {
 
   const tatCamera = () => {
     setCameraActive(false);
+    if (rafIdRef.current) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach(track => track.stop());
       streamRef.current = null;
     }
   };
 
-  const tickCamera = () => {
+  const tickCamera = (now) => {
+    if (!streamRef.current) return;
     if (!videoRef.current || videoRef.current.readyState !== videoRef.current.HAVE_ENOUGH_DATA) {
-      if (streamRef.current) requestAnimationFrame(tickCamera);
+      rafIdRef.current = requestAnimationFrame(tickCamera);
       return;
     }
-    const video = videoRef.current;
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const code = jsQR(imageData.data, imageData.width, imageData.height);
-    if (code && code.data) {
-      tatCamera();
-      xuLyQuetMa(code.data);
-    } else if (streamRef.current) {
-      requestAnimationFrame(tickCamera);
+    // Gioi han tan suat giai ma jsQR ~6-7 FPS de khong gay qua tai CPU
+    if (now - lastScanAtRef.current >= 150) {
+      lastScanAtRef.current = now;
+      const video = videoRef.current;
+      if (!scanCanvasRef.current) {
+        scanCanvasRef.current = document.createElement('canvas');
+      }
+      const canvas = scanCanvasRef.current;
+      if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+      }
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(imageData.data, imageData.width, imageData.height);
+      if (code && code.data) {
+        tatCamera();
+        xuLyQuetMa(code.data);
+        return;
+      }
+    }
+    if (streamRef.current) {
+      rafIdRef.current = requestAnimationFrame(tickCamera);
     }
   };
 
   useEffect(() => {
     return () => {
+      if (rafIdRef.current) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
       if (streamRef.current) {
         streamRef.current.getTracks().forEach(track => track.stop());
+        streamRef.current = null;
       }
     };
   }, []);

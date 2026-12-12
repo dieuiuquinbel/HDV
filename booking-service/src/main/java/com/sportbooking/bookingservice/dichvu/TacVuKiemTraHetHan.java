@@ -1,7 +1,7 @@
 /**
  * File: TacVuKiemTraHetHan.java
- * Muc dich: Tac vu chay ngam dinh ky (@Scheduled) tu dong xu ly het han va hoan tat don dat san.
- * Chuc nang: Chuyen don PENDING_PAYMENT qua 10 phut sang EXPIRED va giai phong lock; chuyen CONFIRMED da qua gio choi sang COMPLETED.
+ * Muc dich: Tac vu chay ngam dinh ky (@Scheduled) xu ly het han, hoan tat, nhac lich 5h va doi soat hoan tien REFUND_PENDING.
+ * Chuc nang: Dung transaction doc lap cho tung don voi PESSIMISTIC_WRITE lock, khong giu DB lock khi goi HTTP ra ngoai.
  */
 package com.sportbooking.bookingservice.dichvu;
 
@@ -15,13 +15,15 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -36,52 +38,76 @@ public class TacVuKiemTraHetHan {
     private final DichVuGoiThanhToanNoiBo dichVuGoiThanhToanNoiBo;
     private final DichVuGoiThongBaoNoiBo dichVuGoiThongBaoNoiBo;
     private final DichVuGoiSanNoiBo dichVuGoiSanNoiBo;
+    private final TransactionTemplate transactionTemplate;
 
     private static final ZoneId ZONE_VN = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final int MAX_REMINDER_CACHE = 5000;
     private final Set<Long> daNhacLich5h = ConcurrentHashMap.newKeySet();
 
-    @Scheduled(fixedDelay = 15000) // Chay moi 15 giay
-    @Transactional
+    @Scheduled(fixedDelay = 15000)
     public void xuLyDonHetHanVaHoanTat() {
         Instant now = Instant.now();
 
-        // 1. Quet cac don PENDING_PAYMENT da qua expiredAt (10 phut)
+        // 1. Quet cac don PENDING_PAYMENT da qua expiredAt (10 phut) - lock tung don doc lap
         List<DonDatSan> expiredList = khoDonDatSan.findByStatusAndExpiredAtLessThan(TrangThaiDonDat.PENDING_PAYMENT, now);
-        for (DonDatSan booking : expiredList) {
-            log.info("Don dat {} da het han thanh toan. Chuyen sang EXPIRED va giai phong lock.", booking.getId());
-            booking.setStatus(TrangThaiDonDat.EXPIRED);
-            khoDonDatSan.save(booking);
-            khoKhoaKhungGio.deleteByBookingId(booking.getId());
-            dichVuGoiThanhToanNoiBo.tuChoiThanhToan(booking.getId(), "EXPIRED");
+        for (DonDatSan candidate : expiredList) {
+            Boolean expired = transactionTemplate.execute(s -> {
+                DonDatSan locked = khoDonDatSan.findByIdWithLock(candidate.getId()).orElse(null);
+                if (locked != null && locked.getStatus() == TrangThaiDonDat.PENDING_PAYMENT
+                        && locked.getExpiredAt() != null && locked.getExpiredAt().isBefore(Instant.now())) {
+                    locked.setStatus(TrangThaiDonDat.EXPIRED);
+                    khoDonDatSan.save(locked);
+                    khoKhoaKhungGio.deleteByBookingId(locked.getId());
+                    return true;
+                }
+                return false;
+            });
+            if (Boolean.TRUE.equals(expired)) {
+                log.info("Don dat {} da het han thanh toan -> EXPIRED va giai phong lock.", candidate.getId());
+                dichVuGoiThanhToanNoiBo.tuChoiThanhToan(candidate.getId(), "EXPIRED");
+            }
         }
 
-        // 2. Quet cac don CONFIRMED hoac CHECKED_IN ma gio choi da ket thuc -> chuyen sang COMPLETED & gui thong bao
+        // 2. Quet cac don CONFIRMED / CHECKED_IN da ket thuc gio choi -> COMPLETED
         LocalDate today = LocalDate.now(ZONE_VN);
-        List<DonDatSan> activeList = new java.util.ArrayList<>();
+        List<DonDatSan> activeList = new ArrayList<>();
         activeList.addAll(khoDonDatSan.findByStatusAndBookingDateLessThanEqual(TrangThaiDonDat.CONFIRMED, today));
         activeList.addAll(khoDonDatSan.findByStatusAndBookingDateLessThanEqual(TrangThaiDonDat.CHECKED_IN, today));
-        for (DonDatSan booking : activeList) {
-            LocalDateTime endDt = LocalDateTime.of(booking.getBookingDate(), booking.getEndSlot());
-            if (endDt.atZone(ZONE_VN).toInstant().isBefore(now)) {
-                log.info("Don dat {} da ket thuc gio choi. Chuyen sang COMPLETED va giai phong khoa slot.", booking.getId());
-                booking.setStatus(TrangThaiDonDat.COMPLETED);
-                khoDonDatSan.save(booking);
-                khoKhoaKhungGio.deleteByBookingId(booking.getId());
-                daNhacLich5h.remove(booking.getId());
+        for (DonDatSan candidate : activeList) {
+            LocalDateTime endDt = LocalDateTime.of(candidate.getBookingDate(), candidate.getEndSlot());
+            if (!endDt.atZone(ZONE_VN).toInstant().isBefore(now)) {
+                continue;
+            }
+            Boolean completed = transactionTemplate.execute(s -> {
+                DonDatSan locked = khoDonDatSan.findByIdWithLock(candidate.getId()).orElse(null);
+                if (locked != null && (locked.getStatus() == TrangThaiDonDat.CONFIRMED
+                        || locked.getStatus() == TrangThaiDonDat.CHECKED_IN)) {
+                    locked.setStatus(TrangThaiDonDat.COMPLETED);
+                    khoDonDatSan.save(locked);
+                    khoKhoaKhungGio.deleteByBookingId(locked.getId());
+                    return true;
+                }
+                return false;
+            });
+            if (Boolean.TRUE.equals(completed)) {
+                daNhacLich5h.remove(candidate.getId());
                 try {
                     dichVuGoiThongBaoNoiBo.guiThongBao(
-                            booking.getCustomerId(),
-                            "Hoàn tất ca thi đấu đơn đặt #" + booking.getId(),
-                            "Ca thi đấu ngày " + booking.getBookingDate() + " (" + booking.getStartSlot() + " - " + booking.getEndSlot() + ") của bạn đã hoàn tất. Cảm ơn bạn đã sử dụng dịch vụ tại ESportKing!",
+                            candidate.getCustomerId(),
+                            "Hoàn tất ca thi đấu đơn đặt #" + candidate.getId(),
+                            "Ca thi đấu ngày " + candidate.getBookingDate() + " (" + candidate.getStartSlot() + " - " + candidate.getEndSlot() + ") của bạn đã hoàn tất. Cảm ơn bạn đã sử dụng dịch vụ tại ESportKing!",
                             "BOOKING_COMPLETED",
-                            booking.getId());
+                            candidate.getId());
                 } catch (Exception ex) {
-                    log.warn("Khong the gui thong bao hoan tat cho bookingId={}: {}", booking.getId(), ex.getMessage());
+                    log.warn("Khong the gui thong bao hoan tat cho bookingId={}: {}", candidate.getId(), ex.getMessage());
                 }
             }
         }
 
-        // 3. Quet cac don CONFIRMED sap toi gio choi trong vong 5 tieng -> gui thong bao + Email nhac lich
+        // 3. Nhac lich truoc 5 tieng (notification-service cung chong trung bang event_id unique)
+        if (daNhacLich5h.size() > MAX_REMINDER_CACHE) {
+            daNhacLich5h.clear();
+        }
         List<DonDatSan> upcomingConfirmed = khoDonDatSan.findByStatusAndBookingDateLessThanEqual(
                 TrangThaiDonDat.CONFIRMED, today.plusDays(1));
         for (DonDatSan booking : upcomingConfirmed) {
@@ -94,6 +120,54 @@ public class TacVuKiemTraHetHan {
             if (minutesUntilStart > 0 && minutesUntilStart <= 300) {
                 guiNhacLichTruoc5Tieng(booking, minutesUntilStart);
                 daNhacLich5h.add(booking.getId());
+            }
+        }
+    }
+
+    /**
+     * Worker doi soat Saga: tu dong goi lai hoan tien cho cac don bi mac o REFUND_PENDING khi payment-service tam loi mang.
+     */
+    @Scheduled(fixedDelay = 30000)
+    public void xuLyHoanTienChoDoiSoat() {
+        List<DonDatSan> pendingRefunds = khoDonDatSan.findTop20ByStatusOrderByUpdatedAtAsc(TrangThaiDonDat.REFUND_PENDING);
+        if (pendingRefunds.isEmpty()) {
+            return;
+        }
+        for (DonDatSan booking : pendingRefunds) {
+            try {
+                BigDecimal soTienHoan = booking.getRefundAmount();
+                if (soTienHoan == null) {
+                    log.error("[SAGA RECONCILE] Don #{} dang o REFUND_PENDING nhung thieu refundAmount; bo qua de tranh hoan du.", booking.getId());
+                    continue;
+                }
+                String lyDoHoan = (booking.getRefundReason() != null && !booking.getRefundReason().isBlank())
+                        ? booking.getRefundReason()
+                        : ("Doi soat hoan tien tu dong don #" + booking.getId());
+                boolean ok = dichVuGoiThanhToanNoiBo.yeuCauHoanTien(
+                        booking.getId(), soTienHoan, lyDoHoan);
+                if (ok) {
+                    Boolean updated = transactionTemplate.execute(s -> {
+                        DonDatSan locked = khoDonDatSan.findByIdWithLock(booking.getId()).orElse(null);
+                        if (locked != null && locked.getStatus() == TrangThaiDonDat.REFUND_PENDING) {
+                            locked.setStatus(TrangThaiDonDat.CANCELLED_REFUNDED);
+                            khoDonDatSan.save(locked);
+                            return true;
+                        }
+                        return false;
+                    });
+                    if (Boolean.TRUE.equals(updated)) {
+                        dichVuGoiThongBaoNoiBo.guiThongBao(
+                                booking.getCustomerId(),
+                                "Hoàn tiền đơn đặt sân #" + booking.getId() + " thành công",
+                                String.format("Hệ thống đã hoàn tất đối soát và cộng %,d đ tiền hoàn đơn #%d vào Ví SportPay của bạn.",
+                                        soTienHoan.longValue(), booking.getId()),
+                                "BOOKING_REFUNDED",
+                                booking.getId());
+                        log.info("[SAGA RECONCILE] Da hoan tat hoan tien {} cho don #{}", soTienHoan, booking.getId());
+                    }
+                }
+            } catch (Exception ex) {
+                log.warn("[SAGA RECONCILE] Chua the doi soat hoan tien don #{}: {}", booking.getId(), ex.getMessage());
             }
         }
     }

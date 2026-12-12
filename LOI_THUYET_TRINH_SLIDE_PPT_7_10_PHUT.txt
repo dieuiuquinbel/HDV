@@ -1,0 +1,242 @@
+================================================================================
+KỊCH BẢN THUYẾT MINH TỪNG SLIDE POWERPOINT — HỆ THỐNG ESPORTKING
+================================================================================
+Đề tài     : Xây dựng Hệ thống Đặt sân Thể thao Trực tuyến ESportKing
+Môn học    : Phát triển Phần mềm Hướng Dịch vụ — Nhóm 7 (Lớp 23CN1)
+GVHD       : ThS. TS. Nguyễn Hồng Thanh
+Người nói  : Nguyễn Xuân Diệu (Nhóm trưởng)
+Tổng số    : 19 Slide | Thời lượng nói thực tế: 7,5 – 9,5 phút (~180–200 tiếng/phút)
+Mẹo nói    : Nói dứt khoát, không đọc chép từng dòng trên slide; dùng tay chỉ sơ đồ
+             khi nói Kiến trúc, Kho dữ liệu và 2 luồng xử lý lõi.
+================================================================================
+
+
+[SLIDE 01 / 19] — TRANG BÌA & GIỚI THIỆU (~20 giây | 0:00 – 0:20)
+--------------------------------------------------------------------------------
+Kính chào Thầy/Cô và các bạn! Em là Nguyễn Xuân Diệu, đại diện Nhóm 7 lớp 23CN1
+gồm 5 thành viên: em, Lê Huy Hoàng, Lê Quang Trung, Trần Văn Bảo và Nguyễn Trần
+Tuấn Anh.
+Hôm nay nhóm xin trình bày đồ án môn Phát triển Phần mềm Hướng Dịch vụ với đề tài
+"Xây dựng Hệ thống Đặt sân Thể thao Trực tuyến ESportKing" theo kiến trúc
+Microservices và Database-per-Service: gồm 1 API Gateway, 5 vi dịch vụ, 5 schema
+CSDL độc lập, bảo mật 5 lớp và đóng gói trong 10 container Docker.
+
+
+[SLIDE 02 / 19] — BÀI TOÁN & YÊU CẦU HỆ THỐNG (~25 giây | 0:20 – 0:45)
+--------------------------------------------------------------------------------
+Thực tế vận hành sân thể thao thủ công qua điện thoại hay nhắn tin rất dễ trùng
+lịch giờ cao điểm, nhầm lẫn khi tính phụ phí giờ vàng, áp mã giảm giá, hoàn tiền
+hủy sân và khó đối soát doanh thu nhiều cơ sở.
+Vì vậy nhóm xây dựng ESportKing cho 3 cơ sở Hà Nội (Cầu Giấy, Đống Đa, Hà Đông)
+với 30 sân thuộc 4 bộ môn, lịch trống chia theo lưới 30 phút.
+Hệ thống đáp ứng trọn quy trình từ đặt giữ chỗ 10 phút, báo giá tự động với 8
+Voucher, thanh toán 3 kênh, vé QR, hóa đơn PDF tới thống kê doanh thu; đồng thời
+đảm bảo 4 tiêu chí phi chức năng: phản hồi nhanh, chống trùng lịch tuyệt đối, bảo
+mật 5 lớp và chịu lỗi cục bộ.
+
+
+[SLIDE 03 / 19] — NỀN TẢNG CÔNG NGHỆ 4 TẦNG (~30 giây | 0:45 – 1:15)
+--------------------------------------------------------------------------------
+Về công nghệ, nhóm chia thành 4 tầng:
+- Frontend SPA: React 18, React Router 6, Vite 5.4, Tailwind CSS, gọi API qua
+  Axios có Cookie và CSRF; dùng qrcode và jsQR để tạo và quét vé.
+- Backend & Gateway: Java 21 LTS, Spring Boot 3.3.2, Spring Cloud Gateway, Spring
+  Data JPA, BCrypt và JJWT.
+- Dữ liệu & Tích hợp: MySQL 8.0 tách 5 schema quản lý bằng Flyway, Redis 7 thu
+  hồi phiên tức thì, RabbitMQ 3.13 xử lý thông báo, Gmail SMTP và Google Gemini AI.
+- Đóng gói & Kiểm thử: Docker Compose (10 container), Nginx, JUnit 5, MockMvc, H2
+  và GitHub Actions CI.
+
+
+[SLIDE 04 / 19] — USE CASE & 3 VAI TRÒ (~20 giây | 1:15 – 1:35)
+--------------------------------------------------------------------------------
+Hệ thống phục vụ 3 vai trò chính:
+- Khách hàng (CUSTOMER): đăng ký OTP Email, đặt sân, thanh toán 3 kênh, nhận vé
+  QR, tải hóa đơn PDF, tự hủy hoàn tiền, gọi đồ tại sân và hỏi Trợ lý AI.
+- Nhân viên trực ban (STAFF): quét QR Check-in đúng cơ sở (hệ thống cảnh báo nếu
+  đi nhầm sân), xử lý gọi đồ và bấm Trả sân.
+- Quản trị viên (ADMIN): đối soát doanh thu thực nhận tại 3 cơ sở, quản lý 30 sân,
+  chỉnh giá giờ vàng và khóa tài khoản thu hồi phiên trên Redis.
+
+
+[SLIDE 05 / 19] — QUY TRÌNH NGHIỆP VỤ 5 BƯỚC (~35 giây | 1:35 – 2:10)
+--------------------------------------------------------------------------------
+Quy trình nghiệp vụ khép kín qua 5 bước:
+- Bước 1: Khách chọn sân theo lưới 30 phút từ 06:00–22:30, hệ thống tự tính giá
+  giờ vàng và áp Voucher.
+- Bước 2: Đặt giữ chỗ 10 phút kèm Idempotency-Key chống bấm đúp, khóa cứng từng
+  ô 30 phút vào CSDL ở trạng thái PENDING_PAYMENT.
+- Bước 3: Thanh toán qua VietQR, Visa demo hoặc Ví SportPay; đơn chuyển CONFIRMED,
+  xuất Hóa đơn PDF và cấp vé QR ký HMAC.
+- Bước 4: Nhân viên quét QR xác minh đúng cơ sở để chuyển CHECKED_IN; khách đang
+  chơi có thể gọi đồ uống gửi thông báo ngay về quầy qua RabbitMQ.
+- Bước 5: Hết giờ, nhân viên bấm Trả sân (COMPLETED) để mở khóa bán lại sân và
+  hạch toán doanh thu lên màn hình Admin.
+Hai nhánh ngoại lệ chạy tự động: quá 10 phút chưa trả tiền sẽ tự hủy EXPIRED trả
+sân; khách hủy trước giờ chơi được hoàn 100%, 80% hoặc 50% về Ví.
+
+
+[SLIDE 06 / 19] — KIẾN TRÚC TỔNG THỂ (1/3) (~25 giây | 2:10 – 2:35)
+--------------------------------------------------------------------------------
+Về kiến trúc, ESportKing theo 3 nguyên tắc chính:
+Một là 1 cổng vào duy nhất API Gateway ở cổng 8080: kiểm tra CORS, tước header
+giả, xác thực JWT kết hợp Redis và chặn hoàn toàn /internal/** từ ngoài vào.
+Hai là tách 5 dịch vụ độc lập (User, Court, Booking, Payment, Notification) ở các
+cổng nội bộ 8081–8085, mỗi dịch vụ tự chủ mã nguồn và schema MySQL riêng.
+Ba là kết hợp REST nội bộ (kèm X-Internal-Api-Key) cho nghiệp vụ cần kết quả ngay,
+và RabbitMQ cho thông báo để luồng đặt sân không bị nghẽn.
+
+
+[SLIDE 07 / 19] — KIẾN TRÚC TỔNG THỂ (2/3): 6 MODULE (~30 giây | 2:35 – 3:05)
+--------------------------------------------------------------------------------
+Trách nhiệm từng module như sau:
+- api-gateway (8080): định tuyến 14 nhóm API, Rate Limit, kiểm tra JWT/Redis và CSRF.
+- user-service (8081): đăng ký, gửi OTP nền, cấp Cookie HttpOnly và đồng bộ
+  tokenVersion lên Redis.
+- court-service (8082): quản lý 3 cơ sở, 30 sân, giờ mở cửa và bảng giá giờ vàng;
+  cung cấp API nội bộ cho Booking.
+- booking-service (8083): lõi lịch trống 30p, khóa giữ chỗ 10p, Voucher, QR HMAC,
+  phục vụ tại sân, Trợ lý AI và 2 tác vụ nền 15 giây / 30 giây.
+- payment-service (8084): thanh toán 3 kênh, Ví SportPay, hoàn tiền, đối soát và
+  xuất Hóa đơn PDF.
+- notification-service (8085): nhận sự kiện từ RabbitMQ, lưu thông báo In-App và
+  gửi email HTML; khi RabbitMQ lỗi sẽ tự động chuyển sang Fallback REST nội bộ.
+
+
+[SLIDE 08 / 19] — KIẾN TRÚC TỔNG THỂ (3/3): TỔ CHỨC & DOCKER (~25 giây | 3:05 – 3:30)
+--------------------------------------------------------------------------------
+Về triển khai: Backend tổ chức dạng Maven Multi-Module, mỗi service phân lớp chuẩn
+Controller – Service – Repository – Flyway.
+Đáng chú ý, nhóm chủ động gộp Ví SportPay vào payment-service thay vì tách thêm
+service riêng để trừ ví, hoàn tiền và ghi sổ cái chạy gọn trong 1 giao dịch ACID
+cục bộ, tránh giao dịch phân tán 2 pha.
+Toàn hệ thống đóng gói trong 10 container Docker trên mạng cô lập sport-network,
+chỉ mở công khai cổng 5173 (Frontend) và 8080 (Gateway), 5 service 8081–8085 chỉ
+chạy nội bộ.
+
+
+[SLIDE 09 / 19] — KHO DỮ LIỆU (1/2): 5 SCHEMA ĐỘC LẬP (~30 giây | 3:30 – 4:00)
+--------------------------------------------------------------------------------
+Kho dữ liệu áp dụng mô hình Database-per-Service với 5 schema MySQL riêng biệt
+quản lý phiên bản tự động bằng Flyway:
+- user_db lưu tài khoản và mã OTP 5 phút.
+- court_db lưu 3 cơ sở, 30 sân, bộ môn, tiện ích, giờ mở cửa và quy tắc giá.
+- booking_db lưu đơn đặt, bảng khóa slot 30p, chi tiết giá, Voucher, chống gửi lặp
+  và yêu cầu phục vụ tại sân.
+- payment_db lưu giao dịch thanh toán, thông tin Hóa đơn PDF, Ví SportPay, sổ cái
+  ví, hoàn tiền và bảng đối soát.
+- notification_db lưu thông báo In-App kèm khóa event_id chống lặp.
+Các service không truy cập chéo bảng và có 0 khóa ngoại vật lý xuyên database.
+
+
+[SLIDE 10 / 19] — KHO DỮ LIỆU (2/2): 4 CƠ CHẾ KHÓA TOÀN VẸN (~30 giây | 4:00 – 4:30)
+--------------------------------------------------------------------------------
+Không dùng FK chéo DB, nhóm đảm bảo toàn vẹn dữ liệu bằng 4 cơ chế khóa ở tầng CSDL:
+1. Chống đặt trùng (booking_db): UNIQUE KEY (court_id, booking_date, slot_start)
+   trên active_slot_locks — đặt trùng bị chặn ngay với mã 409.
+2. Chống bấm đúp (booking_db): UNIQUE KEY (customer_id, idempotency_key) kèm hash
+   SHA-256 — gửi lại sẽ trả đúng đơn ban đầu.
+3. Chống âm ví & trùng hóa đơn (payment_db): khóa bi quan SELECT FOR UPDATE trên
+   bảng wallets và UNIQUE trên invoice_code.
+4. Chống trùng thông báo (notification_db): UNIQUE KEY trên event_id để bỏ qua nếu
+   RabbitMQ phát lại tin nhắn.
+Các schema liên kết logic qua ID và trao đổi qua Internal REST API.
+
+
+[SLIDE 11 / 19] — BẢO MẬT 5 LỚP (1/2) (~30 giây | 4:30 – 5:00)
+--------------------------------------------------------------------------------
+Hệ thống triển khai Bảo mật 5 lớp từ biên vào lõi:
+- Lớp 1 (API Gateway): chặn /internal/** (403), giới hạn 40 req/phút với Auth và
+  25 req/phút với AI, tước header giả, kiểm tra CSRF và JWT qua Redis.
+- Lớp 2 (RBAC 2 lớp): bảo vệ route ở React SPA kết hợp kiểm tra lại X-User-Role và
+  X-Gateway-Token tại Backend.
+- Lớp 3 (Dữ liệu & XSS): truy vấn tham số hóa JPA + Bean Validation chống SQL
+  Injection; React JSX + hàm escapeHtml() trong email chống XSS.
+- Lớp 4 (IDOR, PDF & QR): đối khớp chủ đơn customerId, chặn Path Traversal (../)
+  trên tệp PDF và xác thực vé QR bằng chữ ký HMAC-SHA256.
+- Lớp 5 (AI Guardrails): lọc regex chặn Prompt/SQL Injection ở đầu vào và tự che
+  chuỗi bí mật ở đầu ra Gemini.
+
+
+[SLIDE 12 / 19] — LUỒNG XÁC THỰC OTP, JWT & REDIS (~25 giây | 5:00 – 5:25)
+--------------------------------------------------------------------------------
+Luồng xác thực diễn ra qua 3 bước:
+- Bước 1: Đăng ký mã hóa mật khẩu BCrypt, tạo OTP 6 số và đẩy gửi mail SMTP sang
+  luồng nền @Async — giúp API phản hồi dưới 100ms thay vì chờ ~3 giây.
+- Bước 2: Đăng nhập thành công cấp JWT trong Cookie HttpOnly chống đọc trộm bằng
+  JS, đi kèm cơ chế Double-Submit CSRF tại Gateway.
+- Bước 3: Đồng bộ tokenVersion lên Redis 7; khi Admin khóa tài khoản sẽ đặt về -1,
+  Gateway lập tức chặn request kế tiếp dù JWT chưa hết hạn.
+
+
+[SLIDE 13 / 19] — KỸ THUẬT LÕI (1/2): BÙ TRỪ VÍ & SAGA HOÀN TIỀN (~35 giây | 5:25 – 6:00)
+--------------------------------------------------------------------------------
+Điểm kỹ thuật cốt lõi nhất về nhất quán dòng tiền là hai luồng trên slide:
+- Luồng A — Thanh toán Ví SportPay: khóa bi quan trừ ví và ghi sổ cái trong giao
+  dịch DB cục bộ, sau đó mới gọi REST sang Booking ở ngoài DB để không giữ khóa
+  lâu. Nếu đúng lúc đó đơn đã quá hạn 10 phút thì tự bù trừ hoàn lại tiền vào ví;
+  nếu đứt mạng thì ghi vào payment_reconciliations để đối soát tự động sau.
+- Luồng B — Hủy sân & Saga hoàn tiền 2 pha: tính mức hoàn 100% / 80% / 50% theo
+  mốc giờ. Pha 1 đổi đơn sang REFUND_PENDING và xóa khóa mở sân ngay; Pha 2 mới
+  gọi Payment hoàn vào Ví rồi chốt CANCELLED_REFUNDED. Nếu lỗi mạng, tác vụ 30
+  giây tự thử lại, phía Payment kiểm tra cờ REFUNDED nên không hoàn đúp.
+
+
+[SLIDE 14 / 19] — KỸ THUẬT LÕI (2/2): QR, RABBITMQ FALLBACK & AI (~30 giây | 6:00 – 6:30)
+--------------------------------------------------------------------------------
+Ba cơ chế lõi tiếp theo:
+1. Check-in QR HMAC: kiểm tra chữ ký hằng thời gian, cảnh báo ngay nếu khách đi
+   nhầm cơ sở và chỉ mở khóa sân khi nhân viên xác nhận Trả sân.
+2. Phục vụ tại sân & RabbitMQ Fallback: khách gọi nước/áo bib gửi thông báo qua
+   RabbitMQ về quầy; nếu broker gián đoạn hệ thống tự chuyển sang gọi REST nội bộ.
+3. Trợ lý AI Lai: câu hỏi FAQ trả lời ngay ở trình duyệt với độ trễ bằng 0; câu
+   hỏi tự do đi qua lớp lọc an toàn lên Google Gemini.
+Cùng 2 Scheduler nền trong booking-service: 15 giây thu hồi đơn quá hạn 10 phút và
+30 giây thử lại các đơn chờ hoàn tiền.
+
+
+[SLIDE 15 / 19] — GIAO DIỆN KHÁCH HÀNG (~15 giây | 6:30 – 6:45)
+--------------------------------------------------------------------------------
+Đây là 4 màn hình chính của Khách hàng: trang chủ lọc 30 sân, lưới chọn khung giờ
+30 phút kèm Voucher, màn hình thanh toán 3 kênh và trang Vé của tôi hiển thị mã
+QR, tải Hóa đơn PDF tiếng Việt và nút hủy hoàn tiền.
+
+
+[SLIDE 16 / 19] — GIAO DIỆN NHÂN VIÊN & QUẢN TRỊ (~15 giây | 6:45 – 7:00)
+--------------------------------------------------------------------------------
+Tiếp theo là 2 màn hình nội bộ: Trạm Check-in (/checkin) của Nhân viên hỗ trợ quét
+QR, cảnh báo nhầm cơ sở, xử lý gọi đồ và trả sân một chạm; cùng Bảng quản trị
+(/admin) đối soát doanh thu thực nhận, quản lý sân và khóa tài khoản qua Redis.
+
+
+[SLIDE 17 / 19] — KẾT QUẢ KIỂM THỬ & CI (~25 giây | 7:00 – 7:25)
+--------------------------------------------------------------------------------
+Về kiểm chứng: kiểm thử hộp đen đạt 8/8 kịch bản trên đủ 3 vai trò; Maven Surefire
+đạt 30/30 test case trên 8 lớp test; kiểm thử bảo mật chặn đủ 8/8 kịch bản tấn
+công như CSRF, /internal/**, Path Traversal PDF, sửa QR và Prompt Injection.
+Kiểm thử chịu lỗi xác nhận tắt RabbitMQ vẫn tự chuyển Fallback REST, khóa tài
+khoản thu hồi phiên Redis tức thì; kết hợp GitHub Actions CI biên dịch và test tự động.
+
+
+[SLIDE 18 / 19] — HIỆU NĂNG, HẠN CHẾ & HƯỚNG PHÁT TRIỂN (~30 giây | 7:25 – 7:55)
+--------------------------------------------------------------------------------
+Đo trên máy phát triển (Core i5-12450H, 15,7 GB RAM): API đăng ký giảm từ ~3.000ms
+xuống dưới 100ms nhờ @Async; biên dịch 6 module mất ~3,2 giây, build Frontend 4,86
+giây, 6 tiến trình Java dùng khoảng 3,5 GB RAM.
+Nhóm thẳng thắn nhìn nhận 4 hạn chế và hướng nâng cấp:
+1. Bổ sung cột refundable_amount để tác vụ 30 giây giữ đúng tỷ lệ hoàn 80%/50%.
+2. Nhúng venue_id của Nhân viên vào bảng users và JWT claim để Backend cưỡng chế.
+3. Kết nối Webhook cổng thanh toán thực (VNPay/ngân hàng) và luật Voucher ngữ cảnh.
+4. Tách máy chủ DB riêng cho từng service, đóng cổng dev và đo tải với JMeter/k6.
+
+
+[SLIDE 19 / 19] — KẾT THÚC & MỜI Q&A (~15 giây | 7:55 – 8:10)
+--------------------------------------------------------------------------------
+Trên đây là phần trình bày đồ án hệ thống đặt sân trực tuyến Microservices
+ESportKing của Nhóm 7.
+Nhóm em xin cảm ơn Thầy/Cô và các bạn đã lắng nghe. Sau đây nhóm xin phép chuyển
+sang phần Demo trực tiếp và rất mong nhận được góp ý từ Thầy/Cô ạ!
+
+================================================================================
+TỔNG THỜI GIAN DỰ KIẾN: ~8 phút – 9 phút 30 giây (Vừa chuẩn khung 7–10 phút)
+================================================================================

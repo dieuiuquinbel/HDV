@@ -6,6 +6,7 @@ REM Co Healthcheck cho API Gateway san sang truoc khi mo Frontend
 REM ===================================================================
 
 chcp 65001 >nul
+cd /d "%~dp0"
 title HE THONG SPORT BOOKING (1 CUA SO DUY NHAT)
 
 echo ===================================================================
@@ -52,17 +53,20 @@ if /i "%CONT%" neq "Y" exit /b 1
 REM Tao thu muc logs neu chua co
 if not exist "logs" mkdir logs
 
-REM 4. Kiem tra neu chua build JAR thi tien hanh build
-if exist "user-service\target\user-service-1.0.0-SNAPSHOT.jar" goto JARS_OK
-echo [THONG BAO] Dang build cac goi JAR lan dau tien...
+REM 4. Luon dong bo JAR voi ma nguon; chi kiem tra file ton tai se chay lai ban cu.
+powershell -NoProfile -Command "if (Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -ge 8080 -and $_.LocalPort -le 8085 }) { exit 1 }"
+if %ERRORLEVEL% neq 0 (
+    echo [LOI] Backend dang chay tren cong 8080-8085. Hay dung cac service truoc khi build va khoi dong lai.
+    pause
+    exit /b 1
+)
+echo [THONG BAO] Dang cap nhat cac goi JAR tu ma nguon hien tai...
 call .\mvnw.cmd package -DskipTests
 if %ERRORLEVEL% neq 0 (
     echo [LOI] Build that bai! Vui long kiem tra lai ma nguon.
     pause
     exit /b 1
 )
-
-:JARS_OK
 
 REM 5. Kiem tra node_modules cua Frontend
 if exist "frontend\node_modules" goto NODE_OK

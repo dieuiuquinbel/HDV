@@ -13,5 +13,6 @@ RUN apk add --no-cache maven && mvn clean package -pl payment-service -am -Dskip
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 COPY --from=build /build/payment-service/target/*.jar app.jar
+ENV JAVA_OPTS="-Xmx256m"
 EXPOSE 8084
-ENTRYPOINT ["java", "-Duser.timezone=UTC", "-jar", "app.jar"]
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -Duser.timezone=UTC -jar app.jar"]

@@ -43,8 +43,8 @@ public class DieuKhienXacThuc {
     }
 
     @PostMapping("/resend-otp")
-    public ResponseEntity<TraVeDangKyOtp> guiLaiOtp(@RequestBody Map<String, String> body) {
-        String email = body.get("email");
+    public ResponseEntity<TraVeDangKyOtp> guiLaiOtp(@RequestBody(required = false) Map<String, String> body) {
+        String email = body != null ? body.get("email") : null;
         TraVeDangKyOtp ketQua = dichVuNguoiDung.guiLaiOtp(email);
         return ResponseEntity.ok(ketQua);
     }
@@ -60,6 +60,7 @@ public class DieuKhienXacThuc {
         String token = UUID.randomUUID().toString();
         Cookie csrfCookie = new Cookie("XSRF-TOKEN", token);
         csrfCookie.setHttpOnly(false); // Cho phep JS doc de gui lai qua header X-CSRF-Token
+        csrfCookie.setAttribute("SameSite", "Lax");
         csrfCookie.setPath("/");
         csrfCookie.setMaxAge(30 * 60);
         phanHoi.addCookie(csrfCookie);
@@ -68,8 +69,10 @@ public class DieuKhienXacThuc {
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Void> dangXuat(HttpServletResponse phanHoi) {
-        dichVuNguoiDung.dangXuat(phanHoi);
+    public ResponseEntity<Void> dangXuat(
+            @RequestHeader(value = "X-User-Id", required = false) Long userId,
+            HttpServletResponse phanHoi) {
+        dichVuNguoiDung.dangXuat(userId, phanHoi);
         return ResponseEntity.noContent().build();
     }
 }
