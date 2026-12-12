@@ -158,8 +158,10 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
     } catch (err) {
       if (!err.response) {
         setLoi('Không thể kết nối máy chủ Backend (cổng 8080). Vui lòng kiểm tra các service đã khởi động chưa.');
+      } else if (err.response.status === 409) {
+        setLoi(err.response?.data?.message || 'Email này đã được đăng ký. Vui lòng dùng email khác hoặc đăng nhập.');
       } else {
-        setLoi(err.response?.data?.message || 'Đăng ký thất bại. Email có thể đã được sử dụng.');
+        setLoi(err.response?.data?.message || `Đăng ký thất bại (mã lỗi ${err.response.status}). Vui lòng tải lại trang và thử lại.`);
       }
     } finally {
       setDangXuLy(false);

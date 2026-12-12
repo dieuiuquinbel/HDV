@@ -23,6 +23,14 @@ export function createWebServer(gatewayOrigin = 'http://127.0.0.1:8080') {
       const headers = { ...req.headers };
       headers['x-forwarded-for'] = req.headers['cf-connecting-ip'] || req.socket.remoteAddress;
       headers['x-forwarded-proto'] = req.headers['x-forwarded-proto'] || 'http';
+      // Neu request cung ten mien (same-origin qua proxy/tunnel), xoa Origin de Gateway khong chan nham CORS 403
+      if (headers.origin && headers.host) {
+        try {
+          if (new URL(headers.origin).host.toLowerCase() === String(headers.host).toLowerCase()) {
+            delete headers.origin;
+          }
+        } catch {}
+      }
       const upstream = http.request(new URL(requestUrl.pathname + requestUrl.search, gatewayOrigin), { method: req.method, headers }, response => {
         res.writeHead(response.statusCode, { ...response.headers, 'cache-control': 'no-store' });
         response.pipe(res);

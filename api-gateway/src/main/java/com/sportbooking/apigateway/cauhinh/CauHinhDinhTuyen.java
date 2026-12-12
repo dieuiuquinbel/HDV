@@ -117,6 +117,8 @@ public class CauHinhDinhTuyen {
             "http://127.0.0.1:*",
             "http://localhost:[*]",
             "http://127.0.0.1:[*]",
+            "https://*.trycloudflare.com",
+            "https://*.lhr.life",
             frontendUrl
         ));
         config.setAllowedHeaders(Arrays.asList("Origin", "Content-Type", "Accept", "X-CSRF-Token", "Idempotency-Key", "Cookie", "X-Correlation-Id"));
