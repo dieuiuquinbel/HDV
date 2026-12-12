@@ -148,11 +148,16 @@ Khi hệ thống backend đang chạy, để mở link HTTPS công khai (`https:
 Script tự động build `frontend/dist` nếu chưa có, khởi chạy web server tại `http://127.0.0.1:4173` (`scripts/serve-web.mjs` — proxy `/api/v1` cùng tên miền) và mở Cloudflare Quick Tunnel. Nhấn `Ctrl + C` để đóng link.
 
 ### 2.6. Làm Sạch Dữ Liệu Demo & Kiểm Tra Biên Dịch
-* **Reset sạch dữ liệu trước khi demo** *(yêu cầu tắt backend 8080–8085 trước khi chạy)*:
+* **Dừng nhanh 6 Backend (`8080–8085`) và Reset sạch dữ liệu trước khi demo** *(mở Terminal PowerShell tại thư mục gốc dự án)*:
   ```powershell
+  Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in 8080..8085 } | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
   .\reset_demo_data.bat
   ```
-  Script xóa toàn bộ đơn đặt, khóa slot, yêu cầu phục vụ, giao dịch thanh toán, ví, thông báo, OTP và user phát sinh; giữ nguyên 5 tài khoản lõi, đặt lại ví khách hàng về `0 đ`, giữ nguyên danh mục 3 cơ sở, 30 sân và 12 voucher.
+  *(Tùy chọn — xóa luôn các file hóa đơn PDF cũ trong `invoices/` nếu muốn làm sạch hoàn toàn):*
+  ```powershell
+  Remove-Item -Path .\invoices\*.pdf -Force -ErrorAction SilentlyContinue
+  ```
+  Script `reset_demo_data.bat` sẽ xóa toàn bộ đơn đặt, khóa slot, yêu cầu phục vụ, giao dịch thanh toán, ví, thông báo, OTP và các tài khoản khách hàng phát sinh; giữ nguyên 4 tài khoản lõi (`admin`, `staff1`, `staff2`, `staff3`) cùng danh mục 3 cơ sở, 30 sân và 12 voucher. Sau khi reset xong, chạy lại `.\run_all.bat` (và `.\share_online.bat` nếu cần link public).
 * **Kiểm tra biên dịch & kiểm thử nhanh:**
   ```powershell
   .\mvnw.cmd test-compile
@@ -169,11 +174,11 @@ Hệ thống chuẩn hóa **3 vai trò trên giao diện** (`CUSTOMER`, `STAFF`,
 
 | Vai Trò | Đăng Nhập | Mật Khẩu | Phạm Vi Quyền Hạn |
 |---|---|---|---|
-| **ADMIN** | `admin` | `admin123` | Quản trị toàn hệ thống tại `/admin`: thống kê doanh thu/đơn đặt thực từ DB, quản lý 30 sân & bảng giá, quản lý tài khoản (khóa/mở khóa thu hồi phiên tức thì, bảo vệ 5 tài khoản lõi), giám sát Check-in cả 3 cơ sở. |
+| **ADMIN** | `admin` | `admin123` | Quản trị toàn hệ thống tại `/admin`: thống kê doanh thu/đơn đặt thực từ DB, quản lý 30 sân & bảng giá, quản lý tài khoản (khóa/mở khóa thu hồi phiên tức thì, bảo vệ 4 tài khoản lõi), giám sát Check-in cả 3 cơ sở. |
 | **STAFF (CS1)** | `staff1` | `staff123` | Nhân viên trực ban **Cơ Sở 1 (Cầu Giấy)**: cổng `/checkin` gồm tab Check-in QR/Trả sân và tab Yêu cầu phục vụ tại sân. **Khóa cứng phạm vi đúng CS1.** |
 | **STAFF (CS2)** | `staff2` | `staff123` | Nhân viên trực ban **Cơ Sở 2 (Đống Đa)**. |
 | **STAFF (CS3)** | `staff3` | `staff123` | Nhân viên trực ban **Cơ Sở 3 (Hà Đông)**. |
-| **CUSTOMER** | `customer` | `customer123` | Tìm sân, xem lịch trống, báo giá/voucher, đặt sân, thanh toán, xem vé QR + tải hóa đơn PDF, hủy & hoàn tiền, gọi phục vụ tại sân khi đã Check-in, đổi điểm voucher, chat Trợ lý AI. |
+| **CUSTOMER** | *(Tự đăng ký)* | *(Tự tạo + OTP)* | Khách hàng tự đăng ký qua form **Đăng ký** (xác thực OTP email): tìm sân, đặt sân, thanh toán, xem vé QR + tải hóa đơn PDF, hủy & hoàn tiền, gọi phục vụ tại sân khi đã Check-in, đổi điểm voucher, chat Trợ lý AI. |
 
 > **Lưu ý quan trọng về Ví SportPay & Chế độ Demo:**
 > * Ví mới luôn khởi tạo với số dư **`0 VNĐ`** (migration `V6__revoke_legacy_wallet_bonus.sql` đã thu hồi khoản tặng 1 triệu cũ và ghi nhận `BONUS_REVERSAL` để đối chiếu, không làm âm số dư).

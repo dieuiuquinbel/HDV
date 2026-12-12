@@ -407,11 +407,14 @@ public class DichVuNguoiDung {
                 .orElseThrow(() -> new LoiNghiepVu(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "Không tìm thấy thông tin người dùng."));
 
         java.util.List<String> coreEmails = java.util.List.of(
+                "admin",
                 "admin@esportking.vn",
+                "staff1",
                 "staff_cs1@esportking.vn",
+                "staff2",
                 "staff_cs2@esportking.vn",
-                "staff_cs3@esportking.vn",
-                "customer@esportking.vn"
+                "staff3",
+                "staff_cs3@esportking.vn"
         );
         if (coreEmails.contains(user.getEmail().toLowerCase())) {
             throw new LoiNghiepVu(HttpStatus.BAD_REQUEST, "CORE_ACCOUNT_PROTECTED", "Đây là tài khoản chuẩn của hệ thống, không được phép xóa. Bạn có thể sử dụng chức năng Khóa tài khoản.");

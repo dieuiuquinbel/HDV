@@ -42,16 +42,5 @@
     "fullName": "Nhân Viên Quầy CS3 - Hà Đông",
     "phone": "0900000013",
     "role": "STAFF"
-  },
-  {
-    "key": "customer",
-    "label": "🏃 Khách Hàng",
-    "subLabel": "customer",
-    "email": "customer",
-    "legacyEmail": "customer@esportking.vn",
-    "password": "customer123",
-    "fullName": "Khách Hàng Nguyễn Văn A",
-    "phone": "0900000003",
-    "role": "CUSTOMER"
   }
 ]

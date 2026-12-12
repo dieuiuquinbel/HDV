@@ -83,8 +83,7 @@ public class KhoiTaoDuLieuMau implements CommandLineRunner {
                 taoCauHinh("admin", "admin@esportking.vn", "admin123", "Chủ Hệ Thống ESportKing", "0900000001", "ADMIN"),
                 taoCauHinh("staff1", "staff_cs1@esportking.vn", "staff123", "Nhân Viên Quầy CS1 - Cầu Giấy", "0900000011", "STAFF"),
                 taoCauHinh("staff2", "staff_cs2@esportking.vn", "staff123", "Nhân Viên Quầy CS2 - Đống Đa", "0900000012", "STAFF"),
-                taoCauHinh("staff3", "staff_cs3@esportking.vn", "staff123", "Nhân Viên Quầy CS3 - Hà Đông", "0900000013", "STAFF"),
-                taoCauHinh("customer", "customer@esportking.vn", "customer123", "Khách Hàng Nguyễn Văn A", "0900000003", "CUSTOMER")
+                taoCauHinh("staff3", "staff_cs3@esportking.vn", "staff123", "Nhân Viên Quầy CS3 - Hà Đông", "0900000013", "STAFF")
         );
     }
 

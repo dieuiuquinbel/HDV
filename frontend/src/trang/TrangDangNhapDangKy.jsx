@@ -321,7 +321,7 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
                   type="text"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin, staff1 hoặc email@example.com"
+                  placeholder="Nhập email hoặc tên đăng nhập"
                   required
                   className="w-full px-4 py-3 text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 transition"
                 />
@@ -334,8 +334,7 @@ export default function TrangDangNhapDangKy({ onDangNhapThanhCong }) {
                 <button
                   type="button"
                   onClick={() => {
-                    const ds = TAI_KHOAN_MAC_DINH.map((t) => `${t.email}/${t.password}`).join(' • ');
-                    hienToast(`Tài khoản mặc định: ${ds}`, 'info', 6000);
+                    hienToast('Vui lòng liên hệ quản trị viên ESportKing để được hỗ trợ đặt lại mật khẩu.', 'info', 5000);
                   }}
                   className="text-xs text-brand-600 hover:underline font-semibold"
                 >
